@@ -30,6 +30,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -37,10 +38,11 @@ import (
 )
 
 const (
-	adwaitaColorPage  = "https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1.0/named-colors.html"                                     // the gnome page describing the colors
-	adwaitaIconsPage  = "https://gitlab.gnome.org/GNOME/adwaita-icon-theme/-/archive/master/adwaita-icon-theme-master.tar?path=Adwaita" // gitlab page with the icons, tar file here
-	colorSchemeOutput = "adwaita_colors.go"
-	iconsOutput       = "adwaita_icons.go"
+	adwaitaColorsFile  = "https://gitlab.gnome.org/GNOME/libadwaita/-/raw/main/src/stylesheet/_colors.scss"  // the sass file with the named colors
+	adwaitaPaletteFile = "https://gitlab.gnome.org/GNOME/libadwaita/-/raw/main/src/stylesheet/_palette.scss" // the sass palette the named colors refer to
+	adwaitaIconsPage   = "https://gitlab.gnome.org/GNOME/adwaita-icon-theme/-/archive/master/adwaita-icon-theme-master.tar?path=Adwaita"
+	colorSchemeOutput  = "adwaita_colors.go"
+	iconsOutput        = "adwaita_icons.go"
 
 	// the template to generate the color scheme
 	colorSourceTpl = `package theme
@@ -49,7 +51,9 @@ const (
 // Please do not edit manually, use:
 // go generate ./theme/...
 //
-// The colors are taken from: https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1.0/named-colors.html
+// The colors are taken from the libadwaita stylesheet:
+// https://gitlab.gnome.org/GNOME/libadwaita/-/blob/main/src/stylesheet/_colors.scss
+// https://gitlab.gnome.org/GNOME/libadwaita/-/blob/main/src/stylesheet/_palette.scss
 
 import (
 	"image/color"
@@ -60,13 +64,13 @@ import (
 
 var adwaitaDarkScheme = map[fyne.ThemeColorName]color.Color{
 {{- range $key, $value := .DarkScheme }}
-    {{ $key }}: {{ printf "color.NRGBA{R: 0x%02x, G: 0x%02x, B: 0x%02x, A: 0x%02x}" $value.Col.R $value.Col.G $value.Col.B $value.Col.A }}, // Adwaita color name @{{$value.AdwName}}
+    {{ $key }}: {{ printf "color.NRGBA{R: 0x%02x, G: 0x%02x, B: 0x%02x, A: 0x%02x}" $value.Col.R $value.Col.G $value.Col.B $value.Col.A }}, // Adwaita color name @{{$value.AdwName}}{{$value.Note}}
 {{- end }}
 }
 
 var adwaitaLightScheme = map[fyne.ThemeColorName]color.Color{
 {{- range $key, $value := .LightScheme }}
-    {{ $key }}: {{ printf "color.NRGBA{R: 0x%02x, G: 0x%02X, B: 0x%02x, A: 0x%02x}" $value.Col.R $value.Col.G $value.Col.B $value.Col.A }}, // Adwaita color name @{{$value.AdwName}}
+    {{ $key }}: {{ printf "color.NRGBA{R: 0x%02x, G: 0x%02X, B: 0x%02x, A: 0x%02x}" $value.Col.R $value.Col.G $value.Col.B $value.Col.A }}, // Adwaita color name @{{$value.AdwName}}{{$value.Note}}
 {{- end }}
 }`
 	// the template where to bundle the icons in a map
@@ -105,42 +109,70 @@ var adwaitaIcons = map[fyne.ThemeIconName]fyne.Resource{
 )
 
 var (
-	// All colors are described in a table. Each color is a row.
-	tableRowMatcher = regexp.MustCompile(`(?s)<tr>(.*?)</tr>`)
+	paletteMatcher       = regexp.MustCompile(`(?m)^\$([a-zA-Z0-9_]+):\s*(#[0-9a-fA-F]{3,8})\s*;`)
+	defineColorMatcher   = regexp.MustCompile(`(?m)@define-color\s+([a-zA-Z0-9_-]+)\s+([^;]+);`)
+	colorFunctionMatcher = regexp.MustCompile(`(?i)^rgba?\(([^)]*)\)`)
+)
 
-	// The color values are in a <tt> tag, the first one is the light color, the second one is the dark color.
-	// The color is described in a rgba() format, or in a #RRGGBB format.
-	tableColorCellMatcher = regexp.MustCompile(`(?s)<tt>((?:rgba|#).*?)</tt>`)
+// colorSpec describes where a Fyne theme color comes from. The name is one
+// Adwaita color name for both variants, or two names separated by a comma for
+// the light and dark variants. Alpha is an opacity in percent, applied when it is
+// not zero.
+type colorSpec struct {
+	name  string
+	alpha int
+}
 
-	// map to describe the colors to get from the Adwaita page and the name of the color in the Fyne theme
-	colorToGet = map[string]string{
-		"theme.ColorNameBackground":        "window_bg_color",  // or "view_bg_color"
-		"theme.ColorNameForeground":        "window_fg_color",  // or "view_fg_color"
-		"theme.ColorNameMenuBackground":    "popover_bg_color", // not sure about this one
-		"theme.ColorNameSelection":         "headerbar_bg_color",
-		"theme.ColorNameOverlayBackground": "view_bg_color",      // not sure about this one
-		"theme.ColorNamePrimary":           "accent_bg_color",    // accent_color is the primary color for Adwaita
-		"theme.ColorNameInputBackground":   "view_bg_color",      // or "window_bg_color"
-		"theme.ColorNameButton":            "headerbar_bg_color", // it's the closer color to the button color
-		"theme.ColorNameShadow":            "shade_color",
-		"theme.ColorNameSuccess":           "success_bg_color",
-		"theme.ColorNameWarning":           "warning_bg_color", // Adwaita doesn't have "orange_x" color for "dark"
-		"theme.ColorNameError":             "error_bg_color",
+var (
+	// map to describe the colors to get from the Adwaita stylesheet and the name
+	// of the color in the Fyne theme
+	colorToGet = map[string]colorSpec{
+		"theme.ColorNameBackground":                {name: "window_bg_color"},
+		"theme.ColorNameButton":                    {name: "sidebar_bg_color"},
+		"theme.ColorNameDisabled":                  {name: "window_fg_color", alpha: 50},
+		"theme.ColorNameDisabledButton":            {name: "sidebar_bg_color", alpha: 50},
+		"theme.ColorNameError":                     {name: "error_bg_color"},
+		"theme.ColorNameFocus":                     {name: "blue_3", alpha: 50},
+		"theme.ColorNameForeground":                {name: "window_fg_color"},
+		"theme.ColorNameForegroundOnError":         {name: "error_fg_color"},
+		"theme.ColorNameForegroundOnPrimary":       {name: "accent_fg_color"},
+		"theme.ColorNameForegroundOnSuccess":       {name: "success_fg_color"},
+		"theme.ColorNameForegroundOnWarning":       {name: "warning_fg_color"},
+		"theme.ColorNameHeaderBackground":          {name: "headerbar_bg_color"},
+		"theme.ColorNameHover":                     {name: "window_fg_color", alpha: 7},
+		"theme.ColorNameHyperlink":                 {name: "blue_3"},
+		"theme.ColorNameInnerWindowBorder":         {name: "window_fg_color", alpha: 15},
+		"theme.ColorNameInnerWindowBorderInactive": {name: "window_fg_color", alpha: 7},
+		"theme.ColorNameInputBackground":           {name: "view_bg_color"},
+		"theme.ColorNameInputBorder":               {name: "window_fg_color", alpha: 15},
+		"theme.ColorNameMenuBackground":            {name: "popover_bg_color"},
+		"theme.ColorNameOverlayBackground":         {name: "view_bg_color"},
+		"theme.ColorNamePlaceHolder":               {name: "window_fg_color", alpha: 55},
+		"theme.ColorNamePressed":                   {name: "window_fg_color", alpha: 16},
+		"theme.ColorNamePrimary":                   {name: "accent_bg_color"},
+		"theme.ColorNameScrollBar":                 {name: "dark_5,light_1", alpha: 36},
+		"theme.ColorNameScrollBarBackground":       {name: "window_fg_color", alpha: 15},
+		"theme.ColorNameSelection":                 {name: "sidebar_bg_color"},
+		"theme.ColorNameSeparator":                 {name: "window_fg_color", alpha: 15},
+		"theme.ColorNameShadow":                    {name: "shade_color"},
+		"theme.ColorNameSuccess":                   {name: "success_bg_color"},
+		"theme.ColorNameWarning":                   {name: "warning_bg_color"},
+		"theme.ColorRed":                           {name: "red_3,red_4"},
+		"theme.ColorOrange":                        {name: "orange_3"},
+		"theme.ColorYellow":                        {name: "yellow_3"},
+		"theme.ColorGreen":                         {name: "green_4,green_5"},
+		"theme.ColorBlue":                          {name: "blue_3"},
+		"theme.ColorPurple":                        {name: "purple_3"},
+		"theme.ColorBrown":                         {name: "brown_3"},
+		"theme.ColorGray":                          {name: "dark_2"},
 	}
 
-	// and standard color names:
-	// if the key has got 2 values, the first one is the light color, the second one is the dark color
-	standardColorToGet = map[string]string{
-		"theme.ColorRed":    "red_3,red_4",     // based on error_bg_color
-		"theme.ColorOrange": "orange_3",        // more or less the same as warning_bg_color
-		"theme.ColorYellow": "yellow_3",        // more or less the same as warning_bg_color
-		"theme.ColorGreen":  "green_4,green_5", // based on success_bg_color
-		"theme.ColorBlue":   "blue_3",
-		"theme.ColorPurple": "purple_3",
-		"theme.ColorBrown":  "brown_3",
-		"theme.ColorGray":   "dark_2",
-		// specific
-		"theme.ColorNameScrollBar": "dark_5,light_1", // and we will change the alpha value later
+	// extraColors are named colors that libadwaita does not define itself: GTK
+	// provides them from the accent color chosen by the user, which is blue by
+	// default.
+	extraColors = map[string]string{
+		"accent_bg_color": "$blue_3",
+		"accent_fg_color": "$light_1",
 	}
 
 	// map to describe the icons to get from the Adwaita gitlab page and the name of the icon in the Fyne theme
@@ -222,7 +254,7 @@ var (
 		"IconNameFolderNew":       "symbolic/actions/folder-new-symbolic.svg",
 		"IconNameFolderOpen":      "symbolic/status/folder-open-symbolic.svg",
 		"IconNameHelp":            "symbolic/actions/help-about-symbolic.svg",
-		"IconNameHistory":         "",
+		"IconNameHistory":         "symbolic/actions/document-open-recent-symbolic.svg",
 		"IconNameHome":            "symbolic/places/user-home-symbolic.svg",
 		"IconNameSettings":        "symbolic/categories/applications-system-symbolic.svg",
 
@@ -251,6 +283,17 @@ var (
 
 		"IconNameList": "symbolic/actions/view-list-symbolic.svg",
 		"IconNameGrid": "symbolic/actions/view-grid-symbolic.svg",
+
+		"IconNameBrokenImage":         "symbolic/status/image-missing-symbolic.svg",
+		"IconNameCalendar":            "symbolic/mimetypes/x-office-calendar-symbolic.svg",
+		"IconNameCheckButtonPartial":  "symbolic/ui/checkbox-mixed-symbolic.svg",
+		"IconNameDesktop":             "symbolic/places/user-desktop-symbolic.svg",
+		"IconNameDragCornerIndicator": "symbolic/ui/list-drag-handle-symbolic.svg",
+		"IconNameWindowClose":         "symbolic/ui/window-close-symbolic.svg",
+		"IconNameWindowMaximize":      "symbolic/ui/window-maximize-symbolic.svg",
+		"IconNameWindowMinimize":      "symbolic/ui/window-minimize-symbolic.svg",
+		// Adwaita has no equivalent for these icons, Fyne keeps its defaults:
+		// IconNameColorAchromatic, IconNameColorChromatic and IconNameLogin.
 	}
 	inkscape, _ = exec.LookPath("inkscape")
 	forcePNG    = map[string]bool{
@@ -261,11 +304,34 @@ var (
 
 type colorInfo struct {
 	Col     color.Color // go formated color (color.RGBA{0x00, 0x00, 0x00, 0x00})
-	AdwName string      // Adwaita color name from the documentation without the "@"
+	AdwName string      // Adwaita color name without the "@"
+	Note    string      // extra comment, for example the applied opacity
 }
 type iconInfo struct {
 	StaticName string // the theme name of the icon for Fyne
 	Content    string // the content of the icon, SVG content
+}
+
+// extraIcons are icons Fyne needs but that are not in the Adwaita icon theme.
+// Adwaita draws the checkbox and radio backgrounds with CSS, so we bundle simple
+// shapes here. They are colored by the theme at runtime.
+var extraIcons = map[string]iconInfo{
+	"IconNameCheckButtonFill": {
+		StaticName: "check-box-fill.svg",
+		Content: `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <rect x="5" y="5" width="14" height="14" rx="3" fill="#000000"/>
+</svg>
+`,
+	},
+	"IconNameRadioButtonFill": {
+		StaticName: "radio-button-fill.svg",
+		Content: `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="7" fill="#000000"/>
+</svg>
+`,
+	},
 }
 
 func main() {
@@ -280,110 +346,63 @@ func main() {
 
 }
 
-// generateColorScheme generates the color scheme file from the Adwaita documentation. It downloads the documentation
-// page and parse it to get the color scheme. Following the documentation and recommendations, it generates the light and dark
-// color schemes.
+// generateColorScheme generates the color scheme file from the libadwaita
+// stylesheet. The named colors are read from _colors.scss and the palette they
+// refer to from _palette.scss.
 func generateColorScheme() error {
+	colorsSource, err := fetchCSS(adwaitaColorsFile)
+	if err != nil {
+		return fmt.Errorf("failed to get the colors: %w", err)
+	}
+	paletteSource, err := fetchCSS(adwaitaPaletteFile)
+	if err != nil {
+		return fmt.Errorf("failed to get the palette: %w", err)
+	}
 
-	rows := [][]string{}
-	darkScheme := map[string]colorInfo{}
+	palette, err := parsePalette(paletteSource)
+	if err != nil {
+		return err
+	}
+	lightNamed, darkNamed, err := parseNamedColors(colorsSource)
+	if err != nil {
+		return err
+	}
+
+	for name, value := range extraColors {
+		if _, ok := palette[strings.TrimPrefix(value, "$")]; !ok {
+			return fmt.Errorf("color %s: unknown palette variable %s", name, value)
+		}
+		lightNamed[name] = value
+		darkNamed[name] = value
+	}
+
 	lightScheme := map[string]colorInfo{}
-
-	reps, err := http.Get(adwaitaColorPage)
-	if err != nil {
-		return fmt.Errorf("failed to get page: %w", err)
-	}
-	defer reps.Body.Close()
-	htpage, err := io.ReadAll(reps.Body)
-	if err != nil {
-		return fmt.Errorf("failed to read body: %w", err)
-	}
-	// find all the rows in the tables
-	rows = tableRowMatcher.FindAllStringSubmatch(string(htpage), -1)
-
-	// inline function, to get the color for a specific name and variant
-	getWidgetColorFor := func(name, variant string) (col color.RGBA, err error) {
-		for _, row := range rows {
-			// check if the row is for "@success_color" (@ is html encoded)
-			if strings.Contains(row[0], "&#64;"+name) || strings.Contains(row[0], "@"+name) {
-				// the color is in the second column
-				c := tableColorCellMatcher.FindAllStringSubmatch(row[0], -1)
-				switch variant {
-				case "light":
-					col, err = stringToColor(c[0][1])
-				case "dark":
-					col, err = stringToColor(c[1][1])
-				}
-				return
-			}
+	darkScheme := map[string]colorInfo{}
+	for fyneName, spec := range colorToGet {
+		lightName, darkName := spec.name, spec.name
+		if parts := strings.Split(spec.name, ","); len(parts) == 2 {
+			lightName, darkName = parts[0], parts[1]
 		}
-		return
-	}
 
-	getStandardColorFor := func(name string) (col color.RGBA, err error) {
-		for _, row := range rows {
-			// check if the row is for "@success_color" (@ is html encoded)
-			if strings.Contains(row[0], "&#64;"+name) || strings.Contains(row[0], "@"+name) {
-				// the color is in the second column
-				c := tableColorCellMatcher.FindAllStringSubmatch(row[0], -1)
-				col, err = stringToColor(c[0][1])
-				return
-			}
-		}
-		return
-	}
-
-	for colname, color := range colorToGet {
-		lcol, err := getWidgetColorFor(color, "light")
+		lightColor, err := resolveColor(lightName, lightNamed, palette)
 		if err != nil {
-			return fmt.Errorf("failed to get light color for %s: %w", color, err)
+			return fmt.Errorf("%s (light): %w", fyneName, err)
 		}
-		dcol, err := getWidgetColorFor(color, "dark")
+		darkColor, err := resolveColor(darkName, darkNamed, palette)
 		if err != nil {
-			return fmt.Errorf("failed to get dark color for %s: %w", color, err)
-		}
-		lightScheme[colname] = colorInfo{
-			Col:     lcol,
-			AdwName: color,
-		}
-		darkScheme[colname] = colorInfo{
-			Col:     dcol,
-			AdwName: color,
-		}
-	}
-
-	for colname, color := range standardColorToGet {
-		lightColorName := color
-		darkColorName := color
-		colors := strings.Split(color, ",")
-		if len(colors) == 2 {
-			lightColorName = colors[0]
-			darkColorName = colors[1]
+			return fmt.Errorf("%s (dark): %w", fyneName, err)
 		}
 
-		lcol, err := getStandardColorFor(lightColorName)
-		if err != nil {
-			return fmt.Errorf("failed to get light color for %s: %w", lightColorName, err)
-		}
-		dcol, err := getStandardColorFor(darkColorName)
-		if err != nil {
-			return fmt.Errorf("failed to get dark color for %s: %w", darkColorName, err)
-		}
-
-		// special case, alpha channel is 0x5b for scrollbar
-		if colname == "theme.ColorNameScrollBar" {
-			lcol.A = 0x5b
-			dcol.A = 0x5b
+		note := ""
+		if spec.alpha > 0 {
+			alpha := uint8(float64(spec.alpha)*255/100 + 0.5)
+			lightColor.A = alpha
+			darkColor.A = alpha
+			note = fmt.Sprintf(" with %d%% opacity", spec.alpha)
 		}
 
-		lightScheme[colname] = colorInfo{
-			Col:     lcol,
-			AdwName: lightColorName,
-		}
-		darkScheme[colname] = colorInfo{
-			Col:     dcol,
-			AdwName: darkColorName,
-		}
+		lightScheme[fyneName] = colorInfo{Col: lightColor, AdwName: lightName, Note: note}
+		darkScheme[fyneName] = colorInfo{Col: darkColor, AdwName: darkName, Note: note}
 	}
 
 	tpl := template.New("AdwaitaColorScheme")
@@ -412,6 +431,243 @@ func generateColorScheme() error {
 	}
 }
 
+// fetchCSS downloads a stylesheet and fails when it is not returned.
+func fetchCSS(url string) (string, error) {
+	resp, err := http.Get(url)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%s: unexpected status %s", url, resp.Status)
+	}
+	content, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(strings.ToLower(string(content)), "<html") {
+		return "", fmt.Errorf("%s: got a HTML page instead of a stylesheet", url)
+	}
+	return string(content), nil
+}
+
+// parsePalette returns the sass color variables defined in the palette file.
+func parsePalette(source string) (map[string]string, error) {
+	palette := map[string]string{}
+	for _, match := range paletteMatcher.FindAllStringSubmatch(source, -1) {
+		palette[match[1]] = match[2]
+	}
+	if len(palette) == 0 {
+		return nil, fmt.Errorf("no color found in the palette")
+	}
+	return palette, nil
+}
+
+// parseNamedColors returns the colors of the light and dark variants. The dark
+// variant is the light one overridden by the dark blocks of the stylesheet.
+func parseNamedColors(source string) (light, dark map[string]string, err error) {
+	lightSource, darkSource := splitDarkBlocks(source)
+
+	light = parseDefineColors(lightSource)
+	if len(light) == 0 {
+		return nil, nil, fmt.Errorf("no @define-color found in the stylesheet")
+	}
+
+	dark = map[string]string{}
+	for name, value := range light {
+		dark[name] = value
+	}
+	for name, value := range parseDefineColors(darkSource) {
+		dark[name] = value
+	}
+	return light, dark, nil
+}
+
+// parseDefineColors extracts the @define-color values of a stylesheet part.
+func parseDefineColors(source string) map[string]string {
+	colors := map[string]string{}
+	for _, match := range defineColorMatcher.FindAllStringSubmatch(source, -1) {
+		colors[match[1]] = match[2]
+	}
+	return colors
+}
+
+// splitDarkBlocks splits the stylesheet in two parts: the colors used for every
+// variant, and the ones defined in the prefers-color-scheme dark blocks. The
+// prefers-contrast blocks are ignored, Fyne has no high contrast variant.
+func splitDarkBlocks(source string) (light, dark string) {
+	rest, dark := extractMediaBlocks(source, "@media (prefers-color-scheme: dark)")
+	light, _ = extractMediaBlocks(rest, "@media (prefers-contrast: more)")
+	return light, dark
+}
+
+// extractMediaBlocks returns the source without the annotated media blocks, and
+// the content of these blocks.
+func extractMediaBlocks(source, marker string) (rest, blocks string) {
+	var restBuilder, blocksBuilder strings.Builder
+	remaining := source
+	for {
+		index := strings.Index(remaining, marker)
+		if index < 0 {
+			restBuilder.WriteString(remaining)
+			break
+		}
+		restBuilder.WriteString(remaining[:index])
+
+		block := remaining[index:]
+		open := strings.Index(block, "{")
+		if open < 0 {
+			restBuilder.WriteString(block)
+			break
+		}
+		end := matchingBrace(block, open)
+		blocksBuilder.WriteString(block[:end])
+		remaining = block[end:]
+	}
+	return restBuilder.String(), blocksBuilder.String()
+}
+
+// matchingBrace returns the position just after the brace closing the one at the
+// given position.
+func matchingBrace(source string, open int) int {
+	depth := 0
+	for i := open; i < len(source); i++ {
+		switch source[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return len(source)
+}
+
+// resolveColor returns the color value of a name or of a direct color notation.
+func resolveColor(value string, named, palette map[string]string) (color.RGBA, error) {
+	return resolveColorValue(value, named, palette, 0)
+}
+
+func resolveColorValue(value string, named, palette map[string]string, depth int) (color.RGBA, error) {
+	if depth > 10 {
+		return color.RGBA{}, fmt.Errorf("too many references for the color %q", value)
+	}
+
+	value = strings.TrimSpace(value)
+	switch {
+	case strings.HasPrefix(value, "@"):
+		return resolveColorReference(value[1:], named, palette, depth)
+	case strings.HasPrefix(value, "$"):
+		return resolveColorReference(value[1:], palette, palette, depth)
+	}
+
+	if c, ok, err := parseColorValue(value); ok {
+		return c, err
+	}
+	// a bare name is a named color
+	return resolveColorReference(value, named, palette, depth)
+}
+
+func resolveColorReference(name string, colors, palette map[string]string, depth int) (color.RGBA, error) {
+	if value, ok := colors[name]; ok {
+		return resolveColorValue(value, colors, palette, depth+1)
+	}
+	if value, ok := palette[name]; ok {
+		return resolveColorValue(value, colors, palette, depth+1)
+	}
+	return color.RGBA{}, fmt.Errorf("unknown color %q", name)
+}
+
+// parseColorValue parses a literal color value. The boolean reports if the value
+// was a literal color, so a name can be resolved by the caller.
+func parseColorValue(value string) (color.RGBA, bool, error) {
+	switch strings.ToLower(value) {
+	case "white":
+		return color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}, true, nil
+	case "black":
+		return color.RGBA{A: 0xff}, true, nil
+	case "transparent":
+		return color.RGBA{}, true, nil
+	}
+
+	if strings.HasPrefix(value, "#") {
+		c, err := parseHexColor(value)
+		return c, true, err
+	}
+	if match := colorFunctionMatcher.FindStringSubmatch(value); match != nil {
+		c, err := parseColorFunction(match[1])
+		return c, true, err
+	}
+	return color.RGBA{}, false, nil
+}
+
+// parseHexColor parses a #rgb, #rgba, #rrggbb or #rrggbbaa color.
+func parseHexColor(value string) (color.RGBA, error) {
+	hex := strings.TrimPrefix(value, "#")
+	if len(hex) == 3 || len(hex) == 4 {
+		expanded := make([]byte, 0, len(hex)*2)
+		for i := 0; i < len(hex); i++ {
+			expanded = append(expanded, hex[i], hex[i])
+		}
+		hex = string(expanded)
+	}
+	if len(hex) != 6 && len(hex) != 8 {
+		return color.RGBA{}, fmt.Errorf("invalid color %q", value)
+	}
+
+	c := color.RGBA{A: 0xff}
+	parts := []*uint8{&c.R, &c.G, &c.B, &c.A}
+	for i := range parts {
+		if len(hex) < (i+1)*2 {
+			break
+		}
+		v, err := strconv.ParseUint(hex[i*2:i*2+2], 16, 8)
+		if err != nil {
+			return color.RGBA{}, fmt.Errorf("invalid color %q: %w", value, err)
+		}
+		*parts[i] = uint8(v)
+	}
+	return c, nil
+}
+
+// parseColorFunction parses a rgb() or rgba() value, in the CSS4 space separated
+// form or in the older comma separated one.
+func parseColorFunction(value string) (color.RGBA, error) {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ' ' || r == ',' || r == '/'
+	})
+	if len(fields) < 3 || len(fields) > 4 {
+		return color.RGBA{}, fmt.Errorf("invalid color function rg(%q)", value)
+	}
+
+	c := color.RGBA{A: 0xff}
+	parts := []*uint8{&c.R, &c.G, &c.B}
+	for i := range parts {
+		v, err := strconv.ParseUint(fields[i], 10, 8)
+		if err != nil {
+			return color.RGBA{}, fmt.Errorf("invalid color component %q: %w", fields[i], err)
+		}
+		*parts[i] = uint8(v)
+	}
+
+	if len(fields) == 4 {
+		alpha := strings.TrimSuffix(fields[3], "%")
+		v, err := strconv.ParseFloat(alpha, 32)
+		if err != nil {
+			return color.RGBA{}, fmt.Errorf("invalid alpha %q: %w", fields[3], err)
+		}
+		if strings.HasSuffix(fields[3], "%") {
+			v = v * 255 / 100
+		} else {
+			v = v * 255
+		}
+		c.A = uint8(v)
+	}
+	return c, nil
+}
+
 // generateIcons generates the icons file from the Adwaita icon theme. It downloads the theme from the gitlab repository
 // as a tar file and extracts it in a temporary directory.
 // Then, using the icons map, it get the corresponding icon and generate the go file.
@@ -423,6 +679,9 @@ func generateIcons() error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: unexpected status %s", adwaitaIconsPage, resp.Status)
+	}
 	tarReader := tar.NewReader(resp.Body)
 
 	// extract in a temporary directory
@@ -473,8 +732,7 @@ func generateIcons() error {
 
 		res, err := fyne.LoadResourceFromPath(iconPath)
 		if err != nil {
-			log.Println("Error bundeling", name, "from", iconPath, ":", err)
-			continue
+			return fmt.Errorf("failed to bundle %s from %s: %w", name, iconPath, err)
 		}
 
 		filecontent := res.Content()
@@ -483,6 +741,10 @@ func generateIcons() error {
 			StaticName: filepath.Base(iconPath),
 			Content:    string(filecontent),
 		}
+	}
+
+	for name, icon := range extraIcons {
+		icons[name] = icon
 	}
 
 	tpl := template.New("AdwaitaIcons")
@@ -527,21 +789,4 @@ func svgToPng(filename string) error {
 		"--vacuum-defs",
 		filename)
 	return cmd.Run()
-}
-
-// stringToColor converts a string to a color.RGBA
-func stringToColor(s string) (c color.RGBA, err error) {
-	c.A = 0xff
-	switch len(s) {
-	case 7:
-		_, err = fmt.Sscanf(s, "#%02x%02x%02x", &c.R, &c.G, &c.B)
-	case 9:
-		_, err = fmt.Sscanf(s, "#%02x%02x%02x%02x", &c.R, &c.G, &c.B, &c.A)
-	default:
-		// rgba(...) format
-		var a float32
-		_, err = fmt.Sscanf(s, "rgba(%d, %d, %d, %f)", &c.R, &c.G, &c.B, &a)
-		c.A = uint8(a * 255)
-	}
-	return
 }
