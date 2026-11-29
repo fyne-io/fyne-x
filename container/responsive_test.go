@@ -30,8 +30,8 @@ func TestResponsive_Responsive(t *testing.T) {
 
 	// 100% for extra small and small, 50% for medium and above
 	config := new(ResponsiveConfig)
-	config.SetRatio(label1, FullRatio, FullRatio, HalfRatio)
-	config.SetRatio(label2, FullRatio, FullRatio, HalfRatio)
+	config.SetRatios(label1, RatioFull, RatioFull, RatioHalf)
+	config.SetRatios(label2, RatioFull, RatioFull, RatioHalf)
 
 	responsive := NewResponsive(config, label1, label2)
 	win := test.NewWindow(responsive)
@@ -68,7 +68,7 @@ func TestResponsive_AddAfterCreation(t *testing.T) {
 	// label2 takes the full width until a ratio is configured
 	assert.Equal(t, float32(900)-2*theme.Padding(), label2.Size().Width)
 
-	config.SetRatio(label2, HalfRatio)
+	config.SetRatios(label2, RatioHalf)
 	assert.Equal(t, (float32(900)-2*theme.Padding())/2, label2.Size().Width)
 }
 
@@ -102,11 +102,11 @@ func countColors(img image.Image) int {
 
 // Check that the predefined ratio helpers can be used as float32.
 func TestResponsive_RatioConstants(t *testing.T) {
-	var ratio float32 = TwoThirdRatio
+	var ratio float32 = RatioTwoThirds
 	assert.Equal(t, float32(2.0/3.0), ratio)
-	assert.Equal(t, float32(1), FullRatio)
-	assert.Equal(t, float32(.5), HalfRatio)
-	assert.Equal(t, float32(.25), OneQuarterRatio)
-	assert.Equal(t, float32(.75), ThreeQuarterRatio)
-	assert.Equal(t, float32(.2), OneFifthRatio)
+	assert.Equal(t, float32(1), RatioFull)
+	assert.Equal(t, float32(.5), RatioHalf)
+	assert.Equal(t, float32(.25), RatioOneQuarter)
+	assert.Equal(t, float32(.75), RatioThreeQuarters)
+	assert.Equal(t, float32(.2), RatioOneFifth)
 }

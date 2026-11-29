@@ -40,13 +40,13 @@ func main() {
 	)
 
 	// 100% for extra small, 50% for small, 33% for medium and above
-	ratios.SetRatio(one, xcontainer.FullRatio, xcontainer.HalfRatio, xcontainer.OneThirdRatio)
-	ratios.SetRatio(two, xcontainer.FullRatio, xcontainer.HalfRatio, xcontainer.OneThirdRatio)
+	ratios.SetRatios(one, xcontainer.RatioFull, xcontainer.RatioHalf, xcontainer.RatioOneThird)
+	ratios.SetRatios(two, xcontainer.RatioFull, xcontainer.RatioHalf, xcontainer.RatioOneThird)
 	// 100% for extra small and small, 33% for medium and above
-	ratios.SetRatio(three, xcontainer.FullRatio, xcontainer.FullRatio, xcontainer.OneThirdRatio)
+	ratios.SetRatios(three, xcontainer.RatioFull, xcontainer.RatioFull, xcontainer.RatioOneThird)
 	// 100% for extra small, 50% for others
-	ratios.SetRatio(form1, xcontainer.FullRatio, xcontainer.HalfRatio)
-	ratios.SetRatio(form2, xcontainer.FullRatio, xcontainer.HalfRatio)
+	ratios.SetRatios(form1, xcontainer.RatioFull, xcontainer.RatioHalf)
+	ratios.SetRatios(form2, xcontainer.RatioFull, xcontainer.RatioHalf)
 
 	window.SetContent(
 		container.NewVScroll(resp),
@@ -134,12 +134,12 @@ func formLayout() fyne.CanvasObject {
 	)
 
 	// 100% for extra small, 25% / 75% for small and medium, 33% / 67% for larger
-	ratios.SetRatio(label1, xcontainer.FullRatio, xcontainer.FullRatio, xcontainer.OneQuarterRatio, xcontainer.OneThirdRatio)
-	ratios.SetRatio(entry1, xcontainer.FullRatio, xcontainer.FullRatio, xcontainer.ThreeQuarterRatio, xcontainer.TwoThirdRatio)
-	ratios.SetRatio(label2, xcontainer.FullRatio, xcontainer.FullRatio, xcontainer.OneQuarterRatio, xcontainer.OneThirdRatio)
-	ratios.SetRatio(entry2, xcontainer.FullRatio, xcontainer.FullRatio, xcontainer.ThreeQuarterRatio, xcontainer.TwoThirdRatio)
-	ratios.SetRatio(label3, xcontainer.FullRatio, xcontainer.FullRatio, xcontainer.OneQuarterRatio, xcontainer.OneThirdRatio)
-	ratios.SetRatio(entry3, xcontainer.FullRatio, xcontainer.FullRatio, xcontainer.ThreeQuarterRatio, xcontainer.TwoThirdRatio)
+	ratios.SetRatios(label1, xcontainer.RatioFull, xcontainer.RatioFull, xcontainer.RatioOneQuarter, xcontainer.RatioOneThird)
+	ratios.SetRatios(entry1, xcontainer.RatioFull, xcontainer.RatioFull, xcontainer.RatioThreeQuarters, xcontainer.RatioTwoThirds)
+	ratios.SetRatios(label2, xcontainer.RatioFull, xcontainer.RatioFull, xcontainer.RatioOneQuarter, xcontainer.RatioOneThird)
+	ratios.SetRatios(entry2, xcontainer.RatioFull, xcontainer.RatioFull, xcontainer.RatioThreeQuarters, xcontainer.RatioTwoThirds)
+	ratios.SetRatios(label3, xcontainer.RatioFull, xcontainer.RatioFull, xcontainer.RatioOneQuarter, xcontainer.RatioOneThird)
+	ratios.SetRatios(entry3, xcontainer.RatioFull, xcontainer.RatioFull, xcontainer.RatioThreeQuarters, xcontainer.RatioTwoThirds)
 
 	return form
 }

@@ -8,7 +8,7 @@ import (
 
 // ResponsiveConfig holds the width ratio configuration of the objects of a
 // responsive container. The zero value is ready to use: create one with
-// new(ResponsiveConfig), configure the ratios with SetRatio and pass it to
+// new(ResponsiveConfig), configure the ratios with SetRatios and pass it to
 // NewResponsive to create the container.
 //
 // The configuration can be changed after the container creation, the container
@@ -18,27 +18,27 @@ type ResponsiveConfig struct {
 	container *fyne.Container
 }
 
-// SetRatio defines how much of the container width the object should take for each
+// SetRatios defines how much of the container width the object should take for each
 // breakpoint, in this order: extra small, small, medium, large and extra large.
 // Ratios must be greater than 0 and lower than or equal to 1.
 //
 // Missing ratios reuse the previous one, and the first ratio defaults to 1.
-// For example, SetRatio(obj, HalfRatio) makes the object half of the container width
-// at every breakpoint, while SetRatio(obj, FullRatio, HalfRatio) makes it full width
+// For example, SetRatios(obj, RatioHalf) makes the object half of the container width
+// at every breakpoint, while SetRatios(obj, RatioFull, RatioHalf) makes it full width
 // for extra small and half width for larger sizes.
 //
-// Calling SetRatio again for the same object replaces its configuration.
-func (conf *ResponsiveConfig) SetRatio(object fyne.CanvasObject, ratios ...Ratio) {
-	conf.responsiveLayout().SetRatio(object, ratios...)
+// Calling SetRatios again for the same object replaces its configuration.
+func (conf *ResponsiveConfig) SetRatios(object fyne.CanvasObject, ratios ...Ratio) {
+	conf.responsiveLayout().SetRatios(object, ratios...)
 	if conf.container != nil {
 		conf.container.Refresh()
 	}
 }
 
-// Ratio returns the ratios configured for the object, or nil if the object has no
+// Ratios returns the ratios configured for the object, or nil if the object has no
 // configuration. The returned slice contains one ratio per breakpoint.
-func (conf *ResponsiveConfig) Ratio(object fyne.CanvasObject) []Ratio {
-	return conf.responsiveLayout().Ratio(object)
+func (conf *ResponsiveConfig) Ratios(object fyne.CanvasObject) []Ratio {
+	return conf.responsiveLayout().Ratios(object)
 }
 
 // responsiveLayout returns the layout used by the configuration, creating it on
@@ -68,7 +68,7 @@ func (conf *ResponsiveConfig) responsiveLayout() *layout.ResponsiveLayout {
 //	button := widget.NewButton("Click me", nil)
 //
 //	config := new(ResponsiveConfig)
-//	config.SetRatio(label, FullRatio, HalfRatio) // 100% for extra small, 50% above
+//	config.SetRatios(label, RatioFull, RatioHalf) // 100% for extra small, 50% above
 //
 //	ctn := NewResponsive(config, label, button)
 //
@@ -77,7 +77,7 @@ func (conf *ResponsiveConfig) responsiveLayout() *layout.ResponsiveLayout {
 //
 //	entry := widget.NewEntry()
 //	ctn.Add(entry)
-//	config.SetRatio(entry, FullRatio)
+//	config.SetRatios(entry, RatioFull)
 func NewResponsive(config *ResponsiveConfig, objects ...fyne.CanvasObject) *fyne.Container {
 	if config == nil {
 		config = new(ResponsiveConfig)

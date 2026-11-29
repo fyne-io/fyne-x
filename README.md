@@ -42,16 +42,16 @@ The easiest way is to use the responsive container. Ratios are configured on a
 import "fyne.io/x/fyne/container"
 
 config := new(container.ResponsiveConfig)
-config.SetRatio(object1, container.FullRatio)                      // 100% at every size
-config.SetRatio(object2, container.FullRatio, container.HalfRatio) // 100% for extra small, 50% above
+config.SetRatios(object1, container.RatioFull)                      // 100% at every size
+config.SetRatios(object2, container.RatioFull, container.RatioHalf) // 100% for extra small, 50% above
 
 ctn := container.NewResponsive(config, object1, object2)
 ```
 
 Ratios are given in breakpoint order (extra small, small, medium, large, extra large).
 Missing ratios reuse the previous one, and the first one defaults to 100%. Helpers are
-provided (`container.FullRatio`, `HalfRatio`, `OneThirdRatio`, `TwoThirdRatio`,
-`OneQuarterRatio`, `ThreeQuarterRatio` and `OneFifthRatio`), any fraction between 0
+provided (`container.RatioFull`, `RatioHalf`, `RatioOneThird`, `RatioTwoThirds`,
+`RatioOneQuarter`, `RatioThreeQuarters` and `RatioOneFifth`), any fraction between 0
 excluded and 1 included can be used instead.
 
 The layout can also be used directly:
@@ -60,7 +60,7 @@ The layout can also be used directly:
 import "fyne.io/x/fyne/layout"
 
 layout := layout.NewResponsiveLayout()
-layout.SetRatio(object1, 1, .5) // 100% for extra small, 50% for larger
+layout.SetRatios(object1, 1, .5) // 100% for extra small, 50% for larger
 ctn := container.New(layout, object1, object2) // object2 stays at 100% for every size
 ```
 

@@ -12,7 +12,7 @@ var _ fyne.Layout = (*ResponsiveLayout)(nil)
 
 // ResponsiveLayout is the layout that will adapt objects with the responsive rules.
 // Each object is laid out with a width ratio depending on the container size
-// breakpoint. Ratios are configured with SetRatio, objects without configuration
+// breakpoint. Ratios are configured with SetRatios, objects without configuration
 // use the full width for every breakpoint.
 //
 // See NewResponsiveLayout for details.
@@ -161,17 +161,17 @@ func (resp *ResponsiveLayout) computeElementInLine(objects []fyne.CanvasObject, 
 	return count
 }
 
-// SetRatio defines how much of the container width the object should take for each
+// SetRatios defines how much of the container width the object should take for each
 // breakpoint, in this order: extra small, small, medium, large and extra large.
 // Ratios must be greater than 0 and lower than or equal to 1.
 //
 // Missing ratios reuse the previous one, and the first ratio defaults to 1.
-// For example, SetRatio(obj, .5) makes the object half of the container width at
-// every breakpoint, while SetRatio(obj, 1, .5) makes it full width for extra small
+// For example, SetRatios(obj, .5) makes the object half of the container width at
+// every breakpoint, while SetRatios(obj, 1, .5) makes it full width for extra small
 // and half width for larger sizes.
 //
-// Calling SetRatio again for the same object replaces its configuration.
-func (resp *ResponsiveLayout) SetRatio(object fyne.CanvasObject, ratios ...float32) {
+// Calling SetRatios again for the same object replaces its configuration.
+func (resp *ResponsiveLayout) SetRatios(object fyne.CanvasObject, ratios ...float32) {
 	normalized := normalizeRatios(ratios)
 	for i, cfg := range resp.ratios {
 		if cfg.object == object {
@@ -182,9 +182,9 @@ func (resp *ResponsiveLayout) SetRatio(object fyne.CanvasObject, ratios ...float
 	resp.ratios = append(resp.ratios, objectRatios{object: object, ratios: normalized})
 }
 
-// Ratio returns the ratios configured for the object, one per breakpoint, or nil
+// Ratios returns the ratios configured for the object, one per breakpoint, or nil
 // if the object has no configuration.
-func (resp *ResponsiveLayout) Ratio(object fyne.CanvasObject) []float32 {
+func (resp *ResponsiveLayout) Ratios(object fyne.CanvasObject) []float32 {
 	for _, cfg := range resp.ratios {
 		if cfg.object == object {
 			return cfg.ratios
@@ -242,12 +242,12 @@ var fullWidthRatios = []float32{1, 1, 1, 1, 1}
 
 // NewResponsiveLayout returns a responsive layout that will adapt objects with the
 // responsive rules. Objects are laid out with the full container width until a ratio
-// is configured with SetRatio.
+// is configured with SetRatios.
 //
 // Example:
 //
 //	layout := NewResponsiveLayout()
-//	layout.SetRatio(label, 1, .5, .25) // 100% for extra small, 50% for small, 25% for medium and above
+//	layout.SetRatios(label, 1, .5, .25) // 100% for extra small, 50% for small, 25% for medium and above
 //	container := fynecontainer.New(layout, label, button) // button uses 100% for every size
 func NewResponsiveLayout() *ResponsiveLayout {
 	return &ResponsiveLayout{}
