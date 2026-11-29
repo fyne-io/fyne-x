@@ -2,106 +2,31 @@ package layout
 
 import (
 	"fmt"
-	"log"
 	"math"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 )
 
-// responsive layout provides a fyne.Layout that is responsive to the window size.
-// All fyne.CanvasObject are resized and positionned following the rules you decide.
+var _ fyne.Layout = (*ResponsiveLayout)(nil)
+
+// ResponsiveLayout is the layout that will adapt objects with the responsive rules.
+// Each object is laid out with a width ratio depending on the container size
+// breakpoint. Ratios are configured with SetRatios, objects without configuration
+// use the full width for every breakpoint.
 //
-// It is strongly inspired by Bootstrap's grid system. But instead of using 12 columns,
-// we use width ratio.
-// By default, a standard fyne.CanvasObject will always be width to 1 * containerSize and place in vertical.
-// If you want to change the behavior, you can use Responsive() function that registers the layout configuration.
-//
-// Example:
-//    layout := NewResponsiveLayout(
-//         Responsive(label, 1, .5, .25, .5), // small, medium, large, xlarge ratio
-//    }
-// Note that a responsive layout can handle others layouts, responsive or not.
-
-// responsiveBreakpoint is a integer representing a breakpoint size as defined in Bootstrap.
-//
-// See: https://getbootstrap.com/docs/4.0/layout/overview/#responsive-breakpoints
-type responsiveBreakpoint uint16
-
-const (
-	// SMALL is the smallest breakpoint (mobile vertical).
-	SMALL responsiveBreakpoint = 576
-
-	// MEDIUM is the medium breakpoint (mobile horizontal, tablet vertical).
-	MEDIUM responsiveBreakpoint = 768
-
-	// LARGE is the largest breakpoint (tablet horizontal, small desktop).
-	LARGE responsiveBreakpoint = 992
-
-	// XLARGE is the largest breakpoint (large desktop).
-	XLARGE responsiveBreakpoint = 1200
-
-	// SM is an alias for SMALL
-	SM responsiveBreakpoint = SMALL
-
-	// MD is an alias for MEDIUM
-	MD responsiveBreakpoint = MEDIUM
-
-	// LG is an alias for LARGE
-	LG responsiveBreakpoint = LARGE
-
-	// XL is an alias for XLARGE
-	XL responsiveBreakpoint = XLARGE
-)
-
-// ResponsiveConfiguration is the configuration for a responsive object. It's
-// a simple map from the breakpoint to the size ratio from it's container.
-// Breakpoint is a uint16 that should be set from const SMALL, MEDIUM, LARGE and XLARGE.
-type responsiveConfig map[responsiveBreakpoint]float32
-
-// newResponsiveConf return a new responsive configuration.
-// The optional ratios must
-// be 0 < ratio <= 1 and  passed in this order:
-//
-//	Responsive(object, smallRatio, mediumRatio, largeRatio, xlargeRatio)
-//
-// They are set to previous value if a value is not passed, or 1.0 if there is no previous value.
-func newResponsiveConf(ratios ...float32) responsiveConfig {
-	responsive := responsiveConfig{}
-
-	if len(ratios) > 4 {
-		log.Println("Responsive: you declared more than 4 ratios, only the first 4 will be used")
-	}
-
-	// basic check
-	for _, i := range ratios {
-		if i <= 0 || i > 1 {
-			message := "Responsive: size must be > 0 and <= 1, got: %f"
-			panic(fmt.Errorf(message, i))
-		}
-	}
-
-	// Set default values
-	for index, bp := range []responsiveBreakpoint{SMALL, MEDIUM, LARGE, XLARGE} {
-		if len(ratios) <= index {
-			if index == 0 {
-				ratios = append(ratios, 1)
-			} else {
-				ratios = append(ratios, ratios[index-1])
-			}
-		}
-		responsive[bp] = ratios[index]
-	}
-	return responsive
+// See NewResponsiveLayout for details.
+type ResponsiveLayout struct {
+	ratios []objectRatios
 }
 
-// ResponsiveLayout is the layout that will adapt objects with the responsive rules. See NewResponsiveLayout
-// for details.
-type ResponsiveLayout struct{}
+// objectRatios stores the ratios of one object, one per breakpoint.
+type objectRatios struct {
+	object fyne.CanvasObject
+	ratios []float32
+}
 
-// Layout will place the size and place the objects following the configured reponsive rules.
+// Layout will place the size and place the objects following the configured responsive rules.
 //
 // Implements: fyne.Layout
 func (resp *ResponsiveLayout) Layout(objects []fyne.CanvasObject, containerSize fyne.Size) {
@@ -110,75 +35,54 @@ func (resp *ResponsiveLayout) Layout(objects []fyne.CanvasObject, containerSize 
 		return
 	}
 
-	// Responsive is based on the window size, so we need to get it
-	window := fyne.CurrentApp().Driver().CanvasForObject(objects[0])
-	if window == nil {
-		return
-	}
+	// For each object, place it at the right position (currentPos) and resize it.
+	var (
+		currentPos             = fyne.Position{X: 0, Y: 0} // current position
+		shouldCount    bool    = true                      // should we count the number of object in the same line ?
+		lineHeight     float32                             // to know the height of the current line
+		appliedPadding int                                 // number of padding applied in the current line
+	)
 
-	// this will be updatad for each element to know where to place
-	// the next object.
-	pos := fyne.NewPos(0, 0)
-
-	// to calculate the next pos.Y when a new line is needed
-	maxHeight := float32(0)
-
-	// objects in a line
-	line := []fyne.CanvasObject{}
-
-	// cast windowSize.Width to responsiveBreakpoint (uint16)
-	ww := responsiveBreakpoint(window.Size().Width)
-
-	// For each object, place it at the right position (pos) and resize it.
-	for _, o := range objects {
-		if o == nil || !o.Visible() {
+	for currentIndex, currentObject := range objects {
+		if currentObject == nil || !currentObject.Visible() {
 			continue
 		}
 
-		// get tht configuration
-		ro, ok := o.(*responsiveWidget)
-		if !ok {
-			log.Fatal("A non responsive object has been packed inside a ResponsibleLayout. This is impossible.")
-		}
-		conf := ro.responsiveConfig
-
-		line = append(line, o) // add the container to the line
-		size := o.MinSize()    // get some informations
-
-		// adapt object witdh from the configuration
-		if ww <= SMALL {
-			size.Width = conf[SMALL] * containerSize.Width
-		} else if ww <= MEDIUM {
-			size.Width = conf[MEDIUM] * containerSize.Width
-		} else if ww <= LARGE {
-			size.Width = conf[LARGE] * containerSize.Width
-		} else {
-			size.Width = conf[XLARGE] * containerSize.Width
+		if shouldCount {
+			// calculate the number of object that can be placed in the same line
+			// starting from the current object
+			appliedPadding = resp.computeElementInLine(objects[currentIndex:], containerSize)
+			shouldCount = false
 		}
 
-		// place and resize the element
-		o.Resize(size)
-		o.Move(pos)
+		// resize the object width using the number of applied paddings
+		// and place it at the right position
+		currentObject.Resize(
+			currentObject.Size().Add(fyne.NewSize(
+				theme.Padding()/float32(appliedPadding-1),
+				0,
+			)),
+		)
+		currentObject.Move(currentPos)
 
-		// next element X position
-		pos = pos.Add(fyne.NewPos(size.Width+theme.Padding(), 0))
+		// next element X position is the current X + the current width + padding
+		currentPos.X += currentObject.Size().Width + theme.Padding()
 
-		maxHeight = resp.maxFloat32(maxHeight, size.Height)
-
+		lineHeight = float32(math.Max(
+			float64(lineHeight),
+			float64(currentObject.Size().Height),
+		))
 		// Manage end of line, the next position overflows, so go to next line.
-		if pos.X >= containerSize.Width-theme.Padding() {
-			// we now know the number of object in a line, fix padding
-			resp.fixPaddingOnLine(line)
-			line = []fyne.CanvasObject{}
-			pos.X = 0          // back to left
-			pos.Y += maxHeight // move to the next line
-			maxHeight = 0
+		if currentPos.X >= containerSize.Width {
+			currentPos.X = 0                             // back to left
+			currentPos.Y += lineHeight + theme.Padding() // move to the next line
+			lineHeight = 0
+			shouldCount = true
 		}
 	}
-	resp.fixPaddingOnLine(line) // fix padding for the last line
 }
 
-// MinSize return the minimum size ot the layout.
+// MinSize return the minimum size of the layout.
 //
 // Implements: fyne.Layout
 func (resp *ResponsiveLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
@@ -193,94 +97,195 @@ func (resp *ResponsiveLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 		if o == nil || !o.Visible() {
 			continue
 		}
-		w = resp.maxFloat32(o.MinSize().Width, w) + theme.Padding()
-		if o.Position().Y != currentY {
-			currentY = o.Position().Y
-			// new line, so we can add the maxHeight to h
-			h += maxHeight
+		// the min width is the max of one item in the container
+		w = theme.Padding() + float32(math.Max(
+			float64(o.MinSize().Width),
+			float64(w),
+		))
 
-			// drop the line
-			maxHeight = 0
+		// but the height is the sum of all items in the container of the same line
+		if o.Position().Y == currentY {
+			maxHeight = float32(math.Max(
+				float64(maxHeight),
+				float64(o.MinSize().Height),
+			))
+		} else {
+			h += maxHeight + theme.Padding()
+			maxHeight = o.MinSize().Height
+			currentY = o.Position().Y
 		}
-		maxHeight = resp.maxFloat32(maxHeight, o.MinSize().Height)
 	}
-	h += maxHeight + theme.Padding()
+	h += maxHeight
 	return fyne.NewSize(w, h)
 }
 
-// fixPaddingOnLine fix the space between the objects in a line.
-func (resp *ResponsiveLayout) fixPaddingOnLine(line []fyne.CanvasObject) {
-	if len(line) <= 1 {
-		return
+// calcSize calculate the size to apply to the object based on the container size.
+func (resp *ResponsiveLayout) calcSize(o fyne.CanvasObject, containerSize fyne.Size) fyne.Size {
+	objectSize := o.MinSize()
+
+	// adapt object width from the configuration
+	width := responsiveBreakpoint(containerSize.Width)
+	ratios := resp.ratioFor(o)
+	var factor float32
+	switch {
+	case width <= ExtraSmall:
+		factor = ratios[0] // extra small
+	case width <= Small:
+		factor = ratios[1] // small
+	case width <= Medium:
+		factor = ratios[2] // medium
+	case width <= Large:
+		factor = ratios[3] // large
+	default:
+		factor = ratios[4] // extra large
 	}
-	for i, o := range line {
-		s := o.Size()
-		s.Width -= theme.Padding() / float32(len(line)-1)
-		o.Resize(s)
-		if i > 0 {
-			p := o.Position()
-			p.X -= theme.Padding() * float32(i)
-			o.Move(p)
+
+	// resize the object width using the factor
+	objectSize.Width = (factor * containerSize.Width) - theme.Padding()
+	return objectSize
+}
+
+// computeElementInLine resize the objects in the same line and return the number of object contained in the line.
+func (resp *ResponsiveLayout) computeElementInLine(objects []fyne.CanvasObject, containerSize fyne.Size) int {
+	var lineWidth float32
+	count := 1
+	for _, o := range objects {
+		size := resp.calcSize(o, containerSize)
+		o.Resize(size)
+		lineWidth += size.Width + theme.Padding()
+		if lineWidth > containerSize.Width {
+			break
+		}
+		count++
+	}
+	return count
+}
+
+// SetRatios defines how much of the container width the object should take for each
+// breakpoint, in this order: extra small, small, medium, large and extra large.
+// Ratios must be greater than 0 and lower than or equal to 1.
+//
+// Missing ratios reuse the previous one, and the first ratio defaults to 1.
+// For example, SetRatios(obj, .5) makes the object half of the container width at
+// every breakpoint, while SetRatios(obj, 1, .5) makes it full width for extra small
+// and half width for larger sizes.
+//
+// Calling SetRatios again for the same object replaces its configuration.
+func (resp *ResponsiveLayout) SetRatios(object fyne.CanvasObject, ratios ...float32) {
+	normalized := normalizeRatios(ratios)
+	for i, cfg := range resp.ratios {
+		if cfg.object == object {
+			resp.ratios[i].ratios = normalized
+			return
 		}
 	}
+	resp.ratios = append(resp.ratios, objectRatios{object: object, ratios: normalized})
 }
 
-// math.Max only works with float64, so let's make our own
-func (resp *ResponsiveLayout) maxFloat32(a, b float32) float32 {
-	return float32(math.Max(float64(a), float64(b)))
+// Ratios returns the ratios configured for the object, one per breakpoint, or nil
+// if the object has no configuration.
+func (resp *ResponsiveLayout) Ratios(object fyne.CanvasObject) []float32 {
+	for _, cfg := range resp.ratios {
+		if cfg.object == object {
+			return cfg.ratios
+		}
+	}
+	return nil
 }
 
-// NewResponsiveLayout return a responsive layout that will adapt objects with the responsive rules. To
-// configure the rule, each object could be encapsulated by a "Responsive" object.
+// ratioFor returns the ratio configuration of the object, or the full width
+// configuration if the object has not been configured.
+func (resp *ResponsiveLayout) ratioFor(object fyne.CanvasObject) []float32 {
+	for _, cfg := range resp.ratios {
+		if cfg.object == object {
+			return cfg.ratios
+		}
+	}
+	return fullWidthRatios
+}
+
+// normalizeRatios validates the ratios and returns a slice with exactly one ratio
+// per breakpoint, propagating the last provided ratio to the missing ones.
+func normalizeRatios(ratios []float32) []float32 {
+	if len(ratios) > len(breakpoints) {
+		fyne.LogError("Too many responsive ratios", fmt.Errorf(
+			"responsive: you declared %d ratios, only the first %d will be used",
+			len(ratios), len(breakpoints)))
+		ratios = ratios[:len(breakpoints)]
+	}
+
+	for _, ratio := range ratios {
+		if ratio <= 0 || ratio > 1 {
+			panic(fmt.Errorf("responsive: ratio must be > 0 and <= 1, got: %f", ratio))
+		}
+	}
+
+	normalized := make([]float32, len(breakpoints))
+	for i := range normalized {
+		switch {
+		case i < len(ratios):
+			normalized[i] = ratios[i]
+		case i == 0:
+			normalized[i] = 1
+		default:
+			normalized[i] = normalized[i-1]
+		}
+	}
+	return normalized
+}
+
+// breakpoints lists the breakpoints in the order the ratios are declared.
+var breakpoints = [...]responsiveBreakpoint{ExtraSmall, Small, Medium, Large, ExtraLarge}
+
+// fullWidthRatios is the default configuration: all breakpoints use the full container width.
+var fullWidthRatios = []float32{1, 1, 1, 1, 1}
+
+// NewResponsiveLayout returns a responsive layout that will adapt objects with the
+// responsive rules. Objects are laid out with the full container width until a ratio
+// is configured with SetRatios.
 //
 // Example:
 //
-//	container := NewResponsiveLayout(
-//	    Responsive(label, 1, .5, .25),  // 100% for small, 50% for medium, 25% for large
-//	    Responsive(button, 1, .5, .25), // ...
-//	    label2,                         // this will be placed and resized with default behaviors
-//	                                    // => 1, 1, 1
-//	)
-func NewResponsiveLayout(o ...fyne.CanvasObject) *fyne.Container {
-	r := &ResponsiveLayout{}
-
-	objects := []fyne.CanvasObject{}
-	for _, unknowObject := range o {
-		if _, ok := unknowObject.(*responsiveWidget); !ok {
-			unknowObject = Responsive(unknowObject)
-		}
-		objects = append(objects, unknowObject)
-	}
-
-	return container.New(r, objects...)
+//	layout := NewResponsiveLayout()
+//	layout.SetRatios(label, 1, .5, .25) // 100% for extra small, 50% for small, 25% for medium and above
+//	container := fynecontainer.New(layout, label, button) // button uses 100% for every size
+func NewResponsiveLayout() *ResponsiveLayout {
+	return &ResponsiveLayout{}
 }
 
-type responsiveWidget struct {
-	widget.BaseWidget
-
-	render           fyne.CanvasObject
-	responsiveConfig responsiveConfig
-}
-
-var _ fyne.Widget = (*responsiveWidget)(nil)
-
-// Responsive register the object with a responsive configuration.
-// The optional ratios must
-// be 0 < ratio <= 1 and  passed in this order:
+// responsiveBreakpoint is a integer representing a breakpoint size as defined in Bootstrap.
 //
-//	Responsive(object, smallRatio, mediumRatio, largeRatio, xlargeRatio)
-//
-// They are set to previous value if a value is not passed, or 1.0 if there is no previous value.
-// The returned object is not modified.
-func Responsive(object fyne.CanvasObject, breakpointRatio ...float32) fyne.CanvasObject {
-	ro := &responsiveWidget{render: object, responsiveConfig: newResponsiveConf(breakpointRatio...)}
-	ro.ExtendBaseWidget(ro)
-	return ro
-}
+// See: https://getbootstrap.com/docs/4.0/layout/overview/#responsive-breakpoints
+type responsiveBreakpoint float32
 
-func (ro *responsiveWidget) CreateRenderer() fyne.WidgetRenderer {
-	if ro.render == nil {
-		return nil
-	}
-	return widget.NewSimpleRenderer(ro.render)
-}
+const (
+	// ExtraSmall is below the smallest breakpoint (mobile vertical).
+	ExtraSmall responsiveBreakpoint = 576
+
+	// Small is the smallest breakpoint (mobile vertical).
+	Small responsiveBreakpoint = 768
+
+	// Medium is the medium breakpoint (mobile horizontal, tablet vertical).
+	Medium responsiveBreakpoint = 992
+
+	// Large is the largest breakpoint (tablet horizontal, small desktop).
+	Large responsiveBreakpoint = 1200
+
+	// ExtraLarge is the largest breakpoint (large desktop).
+	ExtraLarge responsiveBreakpoint = Large + 1
+
+	// XS is an alias for ExtraSmall
+	XS responsiveBreakpoint = ExtraSmall
+
+	// SM is an alias for Small
+	SM responsiveBreakpoint = Small
+
+	// MD is an alias for Medium
+	MD responsiveBreakpoint = Medium
+
+	// LG is an alias for Large
+	LG responsiveBreakpoint = Large
+
+	// XL is an alias for ExtraLarge
+	XL responsiveBreakpoint = ExtraLarge
+)

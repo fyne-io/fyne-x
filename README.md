@@ -35,19 +35,33 @@ The responsive layout follow the [bootstrap size breakpoints](https://getbootstr
     <img src="img/responsive-layout.png" style="max-width: 100%" alt="Responsive Layout"/>
 </p>
 
-To use a responsive layout:
+The easiest way is to use the responsive container. Ratios are configured on a
+`ResponsiveConfig` handle, which can be changed after the container creation:
 
 ```go
-layout := NewResponsiveLayout(fyne.CanvasObject...)
+import "fyne.io/x/fyne/container"
+
+config := new(container.ResponsiveConfig)
+config.SetRatios(object1, container.RatioFull)                      // 100% at every size
+config.SetRatios(object2, container.RatioFull, container.RatioHalf) // 100% for extra small, 50% above
+
+ctn := container.NewResponsive(config, object1, object2)
 ```
 
-Optionally, Each canvas object can be encapsulated with `Responsive()` function to give the sizes:
+Ratios are given in breakpoint order (extra small, small, medium, large, extra large).
+Missing ratios reuse the previous one, and the first one defaults to 100%. Helpers are
+provided (`container.RatioFull`, `RatioHalf`, `RatioOneThird`, `RatioTwoThirds`,
+`RatioOneQuarter`, `RatioThreeQuarters` and `RatioOneFifth`), any fraction between 0
+excluded and 1 included can be used instead.
+
+The layout can also be used directly:
 
 ```go
-layout := NewResponsiveLayout(
-    Responsive(object1),            // all sizes to 100%
-    Responsive(object2, 0.5, 0.75), // small to 50%, medium to 75%, all others to 100% 
-)
+import "fyne.io/x/fyne/layout"
+
+layout := layout.NewResponsiveLayout()
+layout.SetRatios(object1, 1, .5) // 100% for extra small, 50% for larger
+ctn := container.New(layout, object1, object2) // object2 stays at 100% for every size
 ```
 
 
