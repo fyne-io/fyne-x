@@ -1,4 +1,4 @@
-// Package sidebar provides an adaptive sidebar container.
+// Package sidebar provides an adaptive sidebar composite widget.
 //
 // A Sidebar displays a main content and a side panel. The panel can be placed
 // on the left or the right, has a fixed width and can be collapsed. When the
@@ -63,7 +63,7 @@ const (
 	Right
 )
 
-// Sidebar is a container that shows a main content and a side panel.
+// Sidebar is a composite widget that shows a main content and a side panel.
 //
 // Create it with [New] and change its behaviour with the Set methods. Like any
 // Fyne widget, call the methods from the Fyne goroutine. From another
