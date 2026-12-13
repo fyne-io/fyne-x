@@ -25,6 +25,8 @@ func main() {
 		{"Histogram", histogramSection()},
 		{"Pie", pieSection()},
 		{"Scatter", scatterSection()},
+		{"3D scatter", scatter3DSection()},
+		{"3D surface", surface3DSection()},
 	}
 
 	detail := container.NewStack()
