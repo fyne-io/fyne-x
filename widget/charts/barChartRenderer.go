@@ -1,210 +1,260 @@
 package charts
 
 import (
-	"image"
 	"image/color"
+	"math"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"github.com/srwiley/rasterx"
-	"golang.org/x/image/math/fixed"
 )
 
 var _ fyne.WidgetRenderer = (*barChartRenderer)(nil)
 var _ Pointable = (*barChartRenderer)(nil)
-var _ Rasterizer = (*barChartRenderer)(nil)
 var _ Overlayable = (*barChartRenderer)(nil)
 
-// barChartRenderer renders a bar chart.
+// barChartRenderer draws the bars with canvas rectangles, so the corners are
+// rounded and the colors follow the theme.
 type barChartRenderer struct {
-	chart   *Chart         // parent plot object that holds data and options
-	image   *canvas.Raster // the image of the chart
+	chart   *Chart
+	chrome  *chartChrome
+	bars    []*canvas.Rectangle
+	barsBox *fyne.Container
 	overlay *fyne.Container
+	size    fyne.Size
 }
 
-// newBarChartRenderer return the bar chart renderer.
-func newBarChartRenderer(p *Chart) fyne.WidgetRenderer {
-	renderer := &barChartRenderer{
+func newBarChartRenderer(p *Chart) *barChartRenderer {
+	b := &barChartRenderer{
 		chart:   p,
+		barsBox: container.NewWithoutLayout(),
 		overlay: container.NewWithoutLayout(),
 	}
-	renderer.image = canvas.NewRaster(renderer.raster)
-	return renderer
+	b.chrome = newChrome(nil)
+	return b
 }
 
-func (b *barChartRenderer) AtIndex(dataline, i int) *DataInfo {
+func (b *barChartRenderer) AtIndex(dataline, index int) *DataInfo {
 	b.chart.locker.Lock()
 	defer b.chart.locker.Unlock()
-	if dataline >= len(b.chart.data) {
+
+	if dataline < 0 || dataline >= len(b.chart.data) {
+		return nil
+	}
+	line := b.chart.data[dataline]
+	if index < 0 || index >= len(line) {
 		return nil
 	}
 
-	if i < 0 || i >= len(b.chart.data[dataline]) {
+	pos, size := b.chrome.plotRect(b.size)
+	min, max, _ := axisRange(b.chart.data, true, 4)
+	span := max - min
+
+	count := b.count()
+	if count == 0 {
 		return nil
 	}
+	const innerPad = 8
+	groupWidth := (size.Width - 2*innerPad) / float32(count)
+	gap := b.chart.options.LineWidth
+	series := float32(len(b.chart.data))
+	barWidth := (groupWidth - gap*series) / series
 
-	lineWidth := b.chart.options.LineWidth * scaling(b.image)
-	w := b.image.Size().Width
-	h := b.image.Size().Height
-	steps := w / float32(largerDataLine(b.chart.data))
-	zeroY, scale := globalZeroAxisY(
-		b.chart,
-		fyne.NewSize(w, h),
-	)
-	barWidth := (steps / float32(len(b.chart.data))) - lineWidth
-	posx := float32(dataline)*barWidth + float32(i)*steps + barWidth/2
-	y := float32(zeroY) - b.chart.data[dataline][i]*float32(scale)
-	return &DataInfo{
-		Value:    b.chart.data[dataline][i],
-		Position: fyne.NewPos(posx, y),
-	}
+	x := pos.X + innerPad + float32(index)*groupWidth + gap/2 + float32(dataline)*(barWidth+gap) + barWidth/2
+	y := pos.Y + size.Height*float32((max-float64(line[index]))/span)
+	return &DataInfo{Value: line[index], Position: fyne.NewPos(x, y)}
 }
 
-func (b *barChartRenderer) AtPointer(pos fyne.PointEvent) []DataInfo {
-
-	w := b.image.Size().Width
-
+func (b *barChartRenderer) AtPointer(event fyne.PointEvent) []DataInfo {
 	b.chart.locker.Lock()
-	steps := w / float32(largerDataLine(b.chart.data))
-	b.chart.locker.Unlock()
+	defer b.chart.locker.Unlock()
 
-	points := make([]DataInfo, len(b.chart.data))
-	for i := range b.chart.data {
-		index := int(pos.Position.X / steps)
-		points[i] = *b.AtIndex(i, index)
+	count := b.count()
+	if count == 0 {
+		return nil
+	}
+	pos, size := b.chrome.plotRect(b.size)
+	const innerPad = 8
+	groupWidth := (size.Width - 2*innerPad) / float32(count)
+	index := int((event.Position.X - pos.X) / groupWidth)
+	if index < 0 {
+		index = 0
+	}
+	if index >= count {
+		index = count - 1
+	}
+
+	points := make([]DataInfo, 0, len(b.chart.data))
+	for dataline, line := range b.chart.data {
+		if index >= len(line) {
+			continue
+		}
+		info := b.AtIndexLocked(dataline, index)
+		if info != nil {
+			points = append(points, *info)
+		}
 	}
 	return points
 }
 
-// Destroy is called when the widget is removed from the GUI.
-//
-// Implements: fyne.WidgetRenderer
+// AtIndexLocked is AtIndex without taking the lock, for the internal use.
+func (b *barChartRenderer) AtIndexLocked(dataline, index int) *DataInfo {
+	pos, size := b.chrome.plotRect(b.size)
+	min, max, _ := axisRange(b.chart.data, true, 4)
+	span := max - min
+	count := b.count()
+	const innerPad = 8
+	groupWidth := (size.Width - 2*innerPad) / float32(count)
+	gap := b.chart.options.LineWidth
+	series := float32(len(b.chart.data))
+	barWidth := (groupWidth - gap*series) / series
+
+	line := b.chart.data[dataline]
+	x := pos.X + innerPad + float32(index)*groupWidth + gap/2 + float32(dataline)*(barWidth+gap) + barWidth/2
+	y := pos.Y + size.Height*float32((max-float64(line[index]))/span)
+	return &DataInfo{Value: line[index], Position: fyne.NewPos(x, y)}
+}
+
 func (b *barChartRenderer) Destroy() {}
 
-func (b *barChartRenderer) Image() *canvas.Raster {
-	return b.image
-}
-
-// Layout the widget.
-//
-// Implements: fyne.WidgetRenderer
 func (b *barChartRenderer) Layout(size fyne.Size) {
-	b.image.Resize(size)
+	b.size = size
+	b.layoutSize(size)
 }
 
-// MinSize calculates the minimum size of the widget.
-//
-// Implements: fyne.WidgetRenderer
 func (b *barChartRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(1, 1)
+	return fyne.NewSize(320, 200)
 }
 
-// Objects return the widget content.
-//
-// Implements: fyne.WidgetRenderer
 func (b *barChartRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{b.image, b.overlay}
+	return []fyne.CanvasObject{b.chrome.box, b.barsBox, b.overlay}
 }
 
 func (b *barChartRenderer) Overlay() *fyne.Container {
 	return b.overlay
 }
 
-// Refresh the widget (and redraw the chart).
-//
-// Implements: fyne.WidgetRenderer
 func (b *barChartRenderer) Refresh() {
-	b.image.Refresh()
+	if b.size.Width == 0 {
+		return
+	}
+	b.layoutSize(b.size)
+	b.barsBox.Refresh()
+	b.chrome.Refresh()
+	b.overlay.Refresh()
 }
 
-// raster generate the chart image.
-func (b *barChartRenderer) raster(w, h int) image.Image {
-	b.chart.locker.Lock()
-	defer b.chart.locker.Unlock()
+func (b *barChartRenderer) layoutSize(size fyne.Size) {
+	pal := b.palette()
+	min, max, ticks := axisRange(b.chart.data, true, 4)
+	b.chrome.layoutCategories(size, min, max, ticks, b.chart.options, pal)
+	plotPos, plotSize := b.chrome.plotRect(size)
+	b.chrome.layoutLegend(plotPos, plotSize, b.chart.options, b.chart.options.SeriesNames, b.seriesColors(pal), pal.foreground)
+	b.overlay.Move(fyne.NewPos(0, 0))
+	b.overlay.Resize(size)
 
-	if len(b.chart.data) == 0 || len(b.chart.data[0]) == 0 {
-		return image.NewAlpha(image.Rect(0, 0, w, h))
+	pos, plotSize := b.chrome.plotRect(size)
+	span := max - min
+	scaleY := func(value float64) float32 {
+		return pos.Y + plotSize.Height*float32((max-value)/span)
+	}
+	zeroY := scaleY(0)
+
+	count := b.count()
+	if count == 0 {
+		b.hideFrom(0)
+		return
 	}
 
-	if w == 0 || h == 0 {
-		return image.NewAlpha(image.Rect(0, 0, 1, 1))
+	series := len(b.chart.data)
+	gap := b.chart.options.LineWidth
+	innerPad := float32(8)
+	corner := b.chart.options.CornerRadius
+	if b.chart.kind == Histogram {
+		// contiguous bars, only the first data line is used
+		series = 1
+		gap = 1
+		innerPad = 0
+		corner = 0
+	}
+	groupWidth := (plotSize.Width - 2*innerPad) / float32(count)
+	barWidth := (groupWidth - gap*float32(series)) / float32(series)
+	if barWidth < 1 {
+		barWidth = 1
 	}
 
-	var col color.Color // the color of the line or BackgroundColor
-	lineWidth := b.chart.options.LineWidth * scaling(b.image)
-	steps := (float64(w) - float64(lineWidth)*2) / largerDataLine(b.chart.data)
-	barWidth := steps/float64(len(b.chart.data)) - 2*float64(lineWidth)
-
-	// create the rasterizer
-	scanner := createScanner(w, h)
-
-	// get the common zeer Y and the reduction factor to make the data
-	// to not overflow the rasterizer
-	zeroY, scaler := globalZeroAxisY(b.chart, fyne.NewSize(
-		float32(scanner.Dest.Bounds().Dx()),
-		float32(scanner.Dest.Bounds().Dy()),
-	))
-
-	for index, data := range b.chart.data {
-		filler := createFiller(scanner)
-		if len(b.chart.data) > 1 {
-			col = b.chart.options.Scheme.ColorAt(index)
-			red, green, blue, _ := col.RGBA()
-			a := 0x99
-			col = color.NRGBA{uint8(red), uint8(green), uint8(blue), uint8(a)}
-		} else {
-			col = b.chart.options.FillColor
+	index := 0
+	for dataline, line := range b.chart.data {
+		if b.chart.kind == Histogram && dataline > 0 {
+			break
 		}
-		filler.SetColor(col)
-		drawBars(index, lineWidth, barWidth, steps, data, zeroY, scaler, filler)
-
-		liner := createStroker(scanner)
-		if index > 0 {
-			col = b.chart.options.Scheme.ColorAt(index)
-			red, green, blue, _ := col.RGBA()
-			a := 0x99
-			col = color.NRGBA{uint8(red), uint8(green), uint8(blue), uint8(a)}
-		} else {
-			col = b.chart.options.LineColor
+		color := pal.series.ColorAt(dataline)
+		if dataline == 0 && b.chart.options.LineColor != nil {
+			color = b.chart.options.LineColor
 		}
-		liner.SetColor(col)
-		liner.SetStroke(
-			fixed.Int26_6(64*lineWidth),
-			64,
-			nil, nil, nil, rasterx.ArcClip)
+		for i, value := range line {
+			rect := b.barAt(index)
+			index++
 
-		drawBars(index, lineWidth, barWidth, steps, data, zeroY, scaler, liner)
+			x := pos.X + innerPad + float32(i)*groupWidth + gap/2 + float32(dataline)*(barWidth+gap)
+			y := scaleY(float64(value))
+			top, height := y, zeroY-y
+			if y > zeroY {
+				top, height = zeroY, y-zeroY
+			}
+
+			rect.Move(fyne.NewPos(x, top))
+			rect.Resize(fyne.NewSize(barWidth, height))
+			rect.FillColor = color
+			rect.CornerRadius = float32(math.Min(float64(corner), float64(barWidth/2)))
+			rect.Show()
+		}
 	}
-
-	return scanner.Dest
+	b.hideFrom(index)
 }
 
-// drawBars draws the bars of the chart for a data index.
-func drawBars(index int, lineWidth float32, barWidth, steps float64, data []float32, zeroY float64, scaler float64, drawer rasterx.Scanner) {
+// barAt returns the bar at the given index, creating it if needed.
+func (b *barChartRenderer) barAt(index int) *canvas.Rectangle {
+	for len(b.bars) <= index {
+		rect := canvas.NewRectangle(nil)
+		b.bars = append(b.bars, rect)
+		b.barsBox.Add(rect)
+	}
+	return b.bars[index]
+}
 
-	x := float64(index) * barWidth
-	drawer.Start(rasterx.ToFixedP(x, zeroY))
-	for i, v := range data {
-		if i > 0 {
-			drawer.Start(rasterx.ToFixedP(x, zeroY))
+// hideFrom hides the bars from the given index.
+func (b *barChartRenderer) hideFrom(index int) {
+	for i := index; i < len(b.bars); i++ {
+		b.bars[i].Hide()
+	}
+}
+
+// count returns the size of the biggest data line.
+func (b *barChartRenderer) count() int {
+	count := 0
+	for _, line := range b.chart.data {
+		if len(line) > count {
+			count = len(line)
 		}
-		y := zeroY - float64(v)*scaler
-		if y > zeroY {
-			y -= float64(lineWidth)
-		} else if y < 0 {
-			y += float64(lineWidth)
+	}
+	return count
+}
+
+// seriesColors returns the color of each data line, from the theme palette.
+func (b *barChartRenderer) seriesColors(pal palette) []color.Color {
+	colors := make([]color.Color, len(b.chart.data))
+	for i := range colors {
+		colors[i] = pal.series.ColorAt(i)
+		if i == 0 && b.chart.options.LineColor != nil {
+			colors[i] = b.chart.options.LineColor
 		}
-		drawer.Line(rasterx.ToFixedP(x, y))
-		drawer.Line(rasterx.ToFixedP(x+barWidth+float64(lineWidth), y))
-		drawer.Line(rasterx.ToFixedP(x+barWidth+float64(lineWidth), zeroY))
-		x += steps
 	}
-	if f, ok := drawer.(*rasterx.Filler); ok {
-		f.Stop(false)
-	}
-	if s, ok := drawer.(*rasterx.Stroker); ok {
-		s.Stop(true)
-	}
-	drawer.Draw()
+	return colors
+}
+
+func (b *barChartRenderer) palette() palette {
+	theme := b.chart.Theme()
+	variant := fyne.CurrentApp().Settings().ThemeVariant()
+	return newPalette(theme, variant)
 }

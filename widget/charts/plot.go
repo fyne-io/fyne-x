@@ -1,11 +1,9 @@
 package charts
 
 import (
-	"log"
 	"sync"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -21,23 +19,42 @@ const (
 	Pie
 	// Scatter is a scatter chart.
 	SCatter
+	// Histogram is a bar chart where the bars are contiguous.
+	Histogram
 )
 
 var _ fyne.Widget = (*Chart)(nil)
 var _ fyne.CanvasObject = (*Chart)(nil)
 
-type ScatterData struct {
-	X, Y, Z float32
+// PieSlice is one slice of a pie chart.
+type PieSlice struct {
+	Name  string
+	Value float64
+}
+
+// ScatterSample is one sample of a scatter series.
+type ScatterSample struct {
+	X, Y float64
+}
+
+// ScatterSeries is a group of samples drawn with the same color. The name is
+// used by the legend.
+type ScatterSeries struct {
+	Name    string
+	Samples []ScatterSample
 }
 
 // Chart holds data and internal properties to draw a chart.
 type Chart struct {
 	widget.BaseWidget
 	data     [][]float32
+	scatter  []ScatterSeries
+	slices   []PieSlice
 	kind     Type
 	options  *Options
 	locker   *sync.Mutex
 	renderer fyne.WidgetRenderer
+	version  int
 }
 
 // NewChart creates a new plot. "kind" defines the kind of plot (pie, bar, line...).
@@ -48,34 +65,17 @@ func NewChart(kind Type, options *Options) *Chart {
 		locker: new(sync.Mutex),
 	}
 
-	lineWidth := 1.0
-	lineColor := theme.PrimaryColor()
-	if kind == Pie {
-		lineWidth = 0.0
-		lineColor = theme.BackgroundColor()
-	}
 	if options == nil {
-		options = &Options{
-			FillColor: theme.DisabledButtonColor(),
-			LineColor: lineColor,
-			LineWidth: float32(lineWidth),
-		}
+		options = &Options{}
 	}
-
-	if options.LineColor == nil {
-		options.LineColor = lineColor
+	if options.LineWidth == 0 {
+		options.LineWidth = 2
 	}
-
-	if options.Scheme == nil {
-		options.Scheme = AnalogousScheme(nil)
+	if options.CornerRadius == 0 {
+		options.CornerRadius = 4
 	}
-
-	if options.FillColor == nil && options.LineWidth == 0.0 {
-		// indicate a Warning to the user Because the chart can be completely transparent
-		log.Println(
-			"Warning: BackgroundColor is transparent and lineWidth is 0.0. " +
-				"The chart will be completely transparent.",
-		)
+	if options.PointRadius == 0 {
+		options.PointRadius = 3
 	}
 
 	plot.options = options
@@ -83,11 +83,34 @@ func NewChart(kind Type, options *Options) *Chart {
 	return plot
 }
 
+// SetScatter sets the data of a scatter chart. Each series is a group of X/Y
+// samples, drawn with its own color and listed in the legend.
+func (plot *Chart) SetScatter(series ...ScatterSeries) {
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.scatter = series
+	plot.version++
+	plot.Refresh()
+}
+
+// SetSlices sets the data of a pie chart. The name of each slice is used by the
+// legend.
+func (plot *Chart) SetSlices(slices ...PieSlice) {
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.slices = slices
+	plot.version++
+	plot.Refresh()
+}
+
 // Clear removes all the data from the chart. It will not Refresh the chart view.
 func (plot *Chart) Clear() {
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
 	plot.data = [][]float32{}
+	plot.scatter = nil
+	plot.slices = nil
+	plot.version++
 }
 
 // CreateRenderer is a private method to Fyne which links this widget to its renderer.
@@ -101,6 +124,10 @@ func (plot *Chart) CreateRenderer() fyne.WidgetRenderer {
 		plot.renderer = newLineChartRenderer(plot)
 	case Pie:
 		plot.renderer = newPieChartRenderer(plot)
+	case SCatter:
+		plot.renderer = newScatterRenderer(plot)
+	case Histogram:
+		plot.renderer = newBarChartRenderer(plot)
 	default:
 		plot.renderer = newLineChartRenderer(plot)
 	}
@@ -134,6 +161,7 @@ func (plot *Chart) SetData(data [][]float32) {
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
 	plot.data = data
+	plot.version++
 	plot.Refresh()
 }
 
@@ -144,6 +172,7 @@ func (plot *Chart) Plot(data []float32) {
 	defer plot.locker.Unlock()
 	if data != nil && len(data) > 0 {
 		plot.data = append(plot.data, data)
+		plot.version++
 	}
 	plot.Refresh()
 }
@@ -155,27 +184,4 @@ func (plot *Chart) Refresh() {
 	if plot.renderer != nil {
 		plot.renderer.Refresh()
 	}
-}
-
-// Resize changes the size of the chart.
-//
-// Implements: fyne.CanvasObject
-func (plot *Chart) Resize(size fyne.Size) {
-	if plot.renderer != nil {
-		for _, o := range plot.renderer.Objects() {
-			o.Resize(size)
-		}
-	}
-}
-
-// Size returns the size of the chart.
-//
-// Implements: fyne.CanvasObject
-func (plot *Chart) Size() fyne.Size {
-	if plot.renderer != nil {
-		if o, ok := plot.renderer.(Rasterizer); ok {
-			return o.Image().Size()
-		}
-	}
-	return fyne.Size{}
 }

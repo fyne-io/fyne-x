@@ -14,3 +14,9 @@ func NewLineChart(options *Options) *Chart {
 func NewBarChart(options *Options) *Chart {
 	return NewChart(Bar, options)
 }
+
+// NewHistogramChart creates a histogram. It's an alias on NewChart(Histogram, options).
+// The bars are contiguous, the data is a list of bin counts.
+func NewHistogramChart(options *Options) *Chart {
+	return NewChart(Histogram, options)
+}

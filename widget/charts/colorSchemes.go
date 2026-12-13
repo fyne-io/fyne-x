@@ -10,29 +10,32 @@ import (
 
 type Scheme []color.Color
 
-var (
-	naturalScheme Scheme
-	monotone      Scheme
-)
-
 func (scheme Scheme) ColorAt(index int) color.Color {
 	return scheme[index%len(scheme)]
 }
 
+// RandomScheme returns a scheme of random colors. It is mostly useful to test a
+// chart, the categorical scheme is a better default.
 func RandomScheme() Scheme {
-	var r Scheme
-	rand.Seed(time.Now().UnixNano())
+	random := rand.New(rand.NewSource(time.Now().UnixNano()))
+
+	scheme := make(Scheme, 0, 360)
 	for i := 0; i < 360; i++ {
-		col := color.NRGBA{uint8(rand.Intn(255)), uint8(rand.Intn(255)), uint8(rand.Intn(255)), 255}
-		r = append(r, col)
+		col := color.NRGBA{
+			R: uint8(random.Intn(255)),
+			G: uint8(random.Intn(255)),
+			B: uint8(random.Intn(255)),
+			A: 255,
+		}
+		scheme = append(scheme, col)
 	}
-	return r
+	return scheme
 }
 
 func AnalogousScheme(base color.Color) Scheme {
 
 	if base == nil {
-		base = theme.PrimaryColor()
+		base = theme.Color(theme.ColorNamePrimary)
 	}
 	scheme := make(Scheme, 0)
 	r, g, b, _ := base.RGBA()
