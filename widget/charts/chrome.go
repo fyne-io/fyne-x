@@ -109,7 +109,7 @@ func (c *chartChrome) plotRect(size fyne.Size) (fyne.Position, fyne.Size) {
 
 // layoutCategories places the grid and the labels of a chart where the X axis is
 // a list of items, like a line or a bar chart.
-func (c *chartChrome) layoutCategories(size fyne.Size, min, max float64, ticks []float64, options *Options, pal palette) {
+func (c *chartChrome) layoutCategories(size fyne.Size, min, max float64, ticks []float64, options *options, pal palette) {
 	pos, plotSize := c.plotRect(size)
 	c.placePlot(pos, plotSize)
 	c.hideVertical()
@@ -118,25 +118,25 @@ func (c *chartChrome) layoutCategories(size fyne.Size, min, max float64, ticks [
 	c.placeYAxis(pos, plotSize, ticks, options, pal, scale)
 	c.placeZero(pos, plotSize, min, max, options, pal, scale)
 
-	if options.DisableLabels || len(options.XLabels) == 0 {
+	if !options.labels || len(options.xLabels) == 0 {
 		return
 	}
 	textSize := theme.TextSize() - 3
-	if len(options.XLabels) > 2 {
-		c.placeManyLabels(pos, plotSize, options.XLabels, pal, textSize)
+	if len(options.xLabels) > 2 {
+		c.placeManyLabels(pos, plotSize, options.xLabels, pal, textSize)
 		return
 	}
 
-	c.placeLabel(c.xLabels[0], &c.xMeasure[0], options.XLabels[0], pos.X, pos.Y+plotSize.Height+6, pal.muted, textSize, alignLeft)
-	if len(options.XLabels) > 1 {
-		last := options.XLabels[len(options.XLabels)-1]
+	c.placeLabel(c.xLabels[0], &c.xMeasure[0], options.xLabels[0], pos.X, pos.Y+plotSize.Height+6, pal.muted, textSize, alignLeft)
+	if len(options.xLabels) > 1 {
+		last := options.xLabels[len(options.xLabels)-1]
 		c.placeLabel(c.xLabels[1], &c.xMeasure[1], last, pos.X+plotSize.Width, pos.Y+plotSize.Height+6, pal.muted, textSize, alignRight)
 	}
 }
 
 // layoutValues places the grid and the labels of a chart where both axes are
 // values, like a scatter chart.
-func (c *chartChrome) layoutValues(size fyne.Size, xMin, xMax, yMin, yMax float64, xTicks, yTicks []float64, options *Options, pal palette) {
+func (c *chartChrome) layoutValues(size fyne.Size, xMin, xMax, yMin, yMax float64, xTicks, yTicks []float64, options *options, pal palette) {
 	pos, plotSize := c.plotRect(size)
 	c.placePlot(pos, plotSize)
 
@@ -154,7 +154,7 @@ func (c *chartChrome) layoutValues(size fyne.Size, xMin, xMax, yMin, yMax float6
 
 	textSize := theme.TextSize() - 3
 	for i, line := range c.xGrid {
-		if options.DisableGrid || i >= len(xTicks) {
+		if !options.grid || i >= len(xTicks) {
 			line.Hide()
 			continue
 		}
@@ -167,7 +167,7 @@ func (c *chartChrome) layoutValues(size fyne.Size, xMin, xMax, yMin, yMax float6
 	}
 
 	for i, label := range c.xLabels {
-		if options.DisableLabels || i >= len(xTicks) {
+		if !options.labels || i >= len(xTicks) {
 			label.Hide()
 			continue
 		}
@@ -182,10 +182,10 @@ func (c *chartChrome) placePlot(pos fyne.Position, plotSize fyne.Size) {
 	}
 }
 
-func (c *chartChrome) placeYAxis(pos fyne.Position, plotSize fyne.Size, ticks []float64, options *Options, pal palette, scaleY func(float64) float32) {
+func (c *chartChrome) placeYAxis(pos fyne.Position, plotSize fyne.Size, ticks []float64, options *options, pal palette, scaleY func(float64) float32) {
 	textSize := theme.TextSize() - 3
 	for i, label := range c.yLabels {
-		if options.DisableLabels || i >= len(ticks) {
+		if !options.labels || i >= len(ticks) {
 			label.Hide()
 			continue
 		}
@@ -197,7 +197,7 @@ func (c *chartChrome) placeYAxis(pos fyne.Position, plotSize fyne.Size, ticks []
 	}
 
 	for i, line := range c.yGrid {
-		if options.DisableGrid || i >= len(ticks) {
+		if !options.grid || i >= len(ticks) {
 			line.Hide()
 			continue
 		}
@@ -210,8 +210,8 @@ func (c *chartChrome) placeYAxis(pos fyne.Position, plotSize fyne.Size, ticks []
 	}
 }
 
-func (c *chartChrome) placeZero(pos fyne.Position, plotSize fyne.Size, min, max float64, options *Options, pal palette, scaleY func(float64) float32) {
-	if options.DisableGrid || min >= 0 || max <= 0 {
+func (c *chartChrome) placeZero(pos fyne.Position, plotSize fyne.Size, min, max float64, options *options, pal palette, scaleY func(float64) float32) {
+	if !options.grid || min >= 0 || max <= 0 {
 		c.zero.Hide()
 		return
 	}
@@ -234,8 +234,8 @@ func (c *chartChrome) hideVertical() {
 
 // layoutLegend places the legend at the top right of the plot area. It supports
 // as many series as needed.
-func (c *chartChrome) layoutLegend(pos fyne.Position, plotSize fyne.Size, options *Options, names []string, colors []color.Color, textColor color.Color) {
-	if options.DisableLegend {
+func (c *chartChrome) layoutLegend(pos fyne.Position, plotSize fyne.Size, options *options, names []string, colors []color.Color, textColor color.Color) {
+	if !options.legend {
 		names = nil
 	}
 

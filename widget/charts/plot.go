@@ -1,10 +1,16 @@
 package charts
 
 import (
+	"fmt"
+	"image/color"
+	"math"
+	"sort"
 	"sync"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/widget"
+	"fyne.io/x/fyne/widget/internal/charttip"
 )
 
 // Type defines the kind of plot (pie, bar, line...).
@@ -18,7 +24,7 @@ const (
 	// Pie is a pie chart.
 	Pie
 	// Scatter is a scatter chart.
-	SCatter
+	Scatter
 	// Histogram is a bar chart where the bars are contiguous.
 	Histogram
 )
@@ -26,91 +32,248 @@ const (
 var _ fyne.Widget = (*Chart)(nil)
 var _ fyne.CanvasObject = (*Chart)(nil)
 
-// PieSlice is one slice of a pie chart.
-type PieSlice struct {
-	Name  string
-	Value float64
-}
-
-// ScatterSample is one sample of a scatter series.
-type ScatterSample struct {
-	X, Y float64
-}
-
-// ScatterSeries is a group of samples drawn with the same color. The name is
-// used by the legend.
-type ScatterSeries struct {
-	Name    string
-	Samples []ScatterSample
+// bin is one bin of a histogram.
+type bin struct {
+	from, to float64
+	count    float64
 }
 
 // Chart holds data and internal properties to draw a chart.
 type Chart struct {
 	widget.BaseWidget
-	data     [][]float32
-	scatter  []ScatterSeries
-	slices   []PieSlice
+
 	kind     Type
-	options  *Options
+	options  options
+	series   []Series
+	slices   []Slice
+	bins     []bin
+	version  int
 	locker   *sync.Mutex
 	renderer fyne.WidgetRenderer
-	version  int
+
+	hover   func(HoverInfo)
+	tooltip *charttip.Tip
 }
 
-// NewChart creates a new plot. "kind" defines the kind of plot (pie, bar, line...).
-// Options can be nil.
-func NewChart(kind Type, options *Options) *Chart {
-	plot := &Chart{
-		kind:   kind,
-		locker: new(sync.Mutex),
+// NewChart creates a new chart. "kind" defines the kind of chart (pie, bar,
+// line...), and the options configure its style.
+func NewChart(kind Type, opts ...Option) *Chart {
+	chart := &Chart{
+		kind:    kind,
+		options: defaultOptions(),
+		locker:  new(sync.Mutex),
+	}
+	for _, option := range opts {
+		option(&chart.options)
 	}
 
-	if options == nil {
-		options = &Options{}
-	}
-	if options.LineWidth == 0 {
-		options.LineWidth = 2
-	}
-	if options.CornerRadius == 0 {
-		options.CornerRadius = 4
-	}
-	if options.PointRadius == 0 {
-		options.PointRadius = 3
+	chart.hover = chart.options.hover
+	if chart.options.tooltip {
+		chart.tooltip = newChartTooltip()
 	}
 
-	plot.options = options
-	plot.ExtendBaseWidget(plot)
-	return plot
+	chart.ExtendBaseWidget(chart)
+	return chart
 }
 
-// SetScatter sets the data of a scatter chart. Each series is a group of X/Y
-// samples, drawn with its own color and listed in the legend.
-func (plot *Chart) SetScatter(series ...ScatterSeries) {
+// NewLineChart creates a line chart. Use SetSeries to set the data.
+func NewLineChart(opts ...Option) *Chart {
+	return NewChart(Line, opts...)
+}
+
+// NewBarChart creates a bar chart. Use SetSeries to set the data, the X of each
+// sample is the category position.
+func NewBarChart(opts ...Option) *Chart {
+	return NewChart(Bar, opts...)
+}
+
+// NewPieChart creates a pie chart. Use SetSlices to set the data.
+func NewPieChart(opts ...Option) *Chart {
+	return NewChart(Pie, opts...)
+}
+
+// NewScatterChart creates a scatter chart. Use SetSeries to set the data.
+func NewScatterChart(opts ...Option) *Chart {
+	return NewChart(Scatter, opts...)
+}
+
+// NewHistogramChart creates a histogram. Use SetValues to set the raw values,
+// the bins are computed from them, or SetBins for values that are already
+// counted.
+func NewHistogramChart(opts ...Option) *Chart {
+	return NewChart(Histogram, opts...)
+}
+
+// SetSeries replaces the data of a line, bar or scatter chart.
+func (plot *Chart) SetSeries(series ...Series) {
+	if plot.kind == Pie || plot.kind == Histogram {
+		fyne.LogError("charts: SetSeries is not available for this chart", nil)
+		return
+	}
+
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
-	plot.scatter = series
+	plot.series = append([]Series(nil), series...)
 	plot.version++
 	plot.Refresh()
 }
 
-// SetSlices sets the data of a pie chart. The name of each slice is used by the
-// legend.
-func (plot *Chart) SetSlices(slices ...PieSlice) {
+// AddSeries appends one series to a line, bar or scatter chart.
+func (plot *Chart) AddSeries(series Series) {
+	if plot.kind == Pie || plot.kind == Histogram {
+		fyne.LogError("charts: AddSeries is not available for this chart", nil)
+		return
+	}
+
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
-	plot.slices = slices
+	plot.series = append(plot.series, series)
 	plot.version++
 	plot.Refresh()
 }
 
-// Clear removes all the data from the chart. It will not Refresh the chart view.
+// SetSlices replaces the data of a pie chart.
+func (plot *Chart) SetSlices(slices ...Slice) {
+	if plot.kind != Pie {
+		fyne.LogError("charts: SetSlices is only available for a pie chart", nil)
+		return
+	}
+
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.slices = append([]Slice(nil), slices...)
+	plot.version++
+	plot.Refresh()
+}
+
+// SetValues sets the raw values of a histogram, the bins are computed from them.
+func (plot *Chart) SetValues(values []float64) {
+	if plot.kind != Histogram {
+		fyne.LogError("charts: SetValues is only available for a histogram", nil)
+		return
+	}
+
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.bins = computeBins(values, plot.options.bins)
+	plot.version++
+	plot.Refresh()
+}
+
+// SetBins sets the bins of a histogram for values that are already counted. The
+// edges slice must have one more entry than the counts.
+func (plot *Chart) SetBins(edges, counts []float64) {
+	if plot.kind != Histogram {
+		fyne.LogError("charts: SetBins is only available for a histogram", nil)
+		return
+	}
+	if len(edges) < 2 || len(edges) != len(counts)+1 {
+		fyne.LogError("charts: SetBins needs len(edges) == len(counts)+1", nil)
+		return
+	}
+
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.bins = make([]bin, len(counts))
+	for i, count := range counts {
+		plot.bins[i] = bin{from: edges[i], to: edges[i+1], count: count}
+	}
+	plot.version++
+	plot.Refresh()
+}
+
+// Series returns a copy of the data series of the chart.
+func (plot *Chart) Series() []Series {
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	return append([]Series(nil), plot.series...)
+}
+
+// Slices returns a copy of the slices of a pie chart.
+func (plot *Chart) Slices() []Slice {
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	return append([]Slice(nil), plot.slices...)
+}
+
+// Clear removes the data of the chart.
 func (plot *Chart) Clear() {
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
-	plot.data = [][]float32{}
-	plot.scatter = nil
+	plot.series = nil
 	plot.slices = nil
+	plot.bins = nil
 	plot.version++
+}
+
+// SetLineWidth sets the line width, and the gap between the bars.
+func (plot *Chart) SetLineWidth(width float32) {
+	plot.options.lineWidth = width
+	plot.Refresh()
+}
+
+// SetPointRadius sets the radius of the scatter points.
+func (plot *Chart) SetPointRadius(radius float32) {
+	plot.options.pointRadius = radius
+	plot.Refresh()
+}
+
+// SetFill fills or not the area below the line series.
+func (plot *Chart) SetFill(fill bool) {
+	plot.options.fill = fill
+	plot.Refresh()
+}
+
+// SetScheme changes the color scheme used for the series and the pie slices.
+func (plot *Chart) SetScheme(scheme Scheme) {
+	plot.options.scheme = scheme
+	plot.Refresh()
+}
+
+// SetTooltip shows or hides the tooltip under the pointer.
+func (plot *Chart) SetTooltip(show bool) {
+	plot.options.tooltip = show
+	if !show {
+		if plot.tooltip != nil {
+			plot.tooltip.Hide()
+		}
+		return
+	}
+
+	if plot.tooltip != nil {
+		return
+	}
+	plot.tooltip = newChartTooltip()
+	if plot.renderer != nil {
+		if overlay, ok := plot.renderer.(Overlayable); ok {
+			overlay.Overlay().Add(plot.tooltip.Object())
+			plot.tooltip.SetRefreshTarget(overlay.Overlay())
+		}
+	}
+}
+
+// SetSliceLabels shows or hides the labels of the pie slices.
+func (plot *Chart) SetSliceLabels(show bool) {
+	plot.options.sliceLabels = show
+	plot.Refresh()
+}
+
+// SetGrid shows or hides the grid and the zero axis.
+func (plot *Chart) SetGrid(show bool) {
+	plot.options.grid = show
+	plot.Refresh()
+}
+
+// SetLabels shows or hides the value labels.
+func (plot *Chart) SetLabels(show bool) {
+	plot.options.labels = show
+	plot.Refresh()
+}
+
+// SetLegend shows or hides the legend.
+func (plot *Chart) SetLegend(show bool) {
+	plot.options.legend = show
+	plot.Refresh()
 }
 
 // CreateRenderer is a private method to Fyne which links this widget to its renderer.
@@ -118,33 +281,31 @@ func (plot *Chart) Clear() {
 // Implements: fyne.Widget
 func (plot *Chart) CreateRenderer() fyne.WidgetRenderer {
 	switch plot.kind {
-	case Bar:
+	case Bar, Histogram:
 		plot.renderer = newBarChartRenderer(plot)
-	case Line:
-		plot.renderer = newLineChartRenderer(plot)
 	case Pie:
 		plot.renderer = newPieChartRenderer(plot)
-	case SCatter:
+	case Scatter:
 		plot.renderer = newScatterRenderer(plot)
-	case Histogram:
-		plot.renderer = newBarChartRenderer(plot)
 	default:
 		plot.renderer = newLineChartRenderer(plot)
+	}
+
+	if plot.tooltip != nil {
+		if overlay, ok := plot.renderer.(Overlayable); ok {
+			overlay.Overlay().Add(plot.tooltip.Object())
+			plot.tooltip.SetRefreshTarget(overlay.Overlay())
+		}
 	}
 	return plot.renderer
 }
 
-// GetYAt returns the value at the given x position.
+// GetDataAt returns the data at the given pointer position.
 func (plot *Chart) GetDataAt(pe fyne.PointEvent) []DataInfo {
 	if p, ok := plot.renderer.(Pointable); ok {
 		return p.AtPointer(pe)
 	}
 	return nil
-}
-
-// Options returns the options of the chart.
-func (plot *Chart) Options() *Options {
-	return plot.options
 }
 
 // Overlay returns the overlay container of the chart.
@@ -155,33 +316,195 @@ func (plot *Chart) Overlay() *fyne.Container {
 	return nil
 }
 
-// SetData set all the data for the chart. Because line and bar charts can stack
-// several data lines, the data is a 2 dimensional slice.
-func (plot *Chart) SetData(data [][]float32) {
-	plot.locker.Lock()
-	defer plot.locker.Unlock()
-	plot.data = data
-	plot.version++
-	plot.Refresh()
+// MouseIn implements desktop.Hoverable. It shows the tooltip as soon as the
+// pointer enters the chart, without waiting for a move.
+func (plot *Chart) MouseIn(event *desktop.MouseEvent) {
+	plot.hoverAt(event.Position)
 }
 
-// Plot adds a new data line to the chart and draw it.
-// Warning, PieChart will ignore the added data.
-func (plot *Chart) Plot(data []float32) {
-	plot.locker.Lock()
-	defer plot.locker.Unlock()
-	if data != nil && len(data) > 0 {
-		plot.data = append(plot.data, data)
-		plot.version++
+// MouseOut implements desktop.Hoverable.
+func (plot *Chart) MouseOut() {
+	if plot.tooltip != nil {
+		plot.tooltip.Hide()
 	}
-	plot.Refresh()
 }
 
-// Refresh redraw the chart.
+// MouseMoved implements desktop.Hoverable: it calls the hover handler and shows
+// the tooltip, when they are enabled.
+func (plot *Chart) MouseMoved(event *desktop.MouseEvent) {
+	plot.hoverAt(event.Position)
+}
+
+// Tapped implements fyne.Tappable. It shows the tooltip at the click position,
+// so a click always reveals the value, even on the first interaction with the
+// window.
+func (plot *Chart) Tapped(event *fyne.PointEvent) {
+	plot.hoverAt(event.Position)
+}
+
+// hoverAt handles the data under the pointer, for the hover callback and the
+// tooltip.
+func (plot *Chart) hoverAt(position fyne.Position) {
+	if plot.hover == nil && plot.tooltip == nil {
+		return
+	}
+
+	infos := plot.GetDataAt(fyne.PointEvent{Position: position})
+	if len(infos) == 0 {
+		if plot.tooltip != nil {
+			plot.tooltip.Hide()
+		}
+		return
+	}
+
+	info := infos[0]
+	hover := HoverInfo{
+		Series:   info.Series,
+		Index:    info.Index,
+		Value:    float64(info.Value),
+		Position: info.Position,
+	}
+	if plot.hover != nil {
+		plot.hover(hover)
+	}
+	if plot.tooltip != nil {
+		plot.tooltip.Show(plot.tooltipLabel(hover), plot.hoverColor(info), position, plot.Size())
+	}
+}
+
+// hoverColor returns the color of the hovered value, or nil when the renderer
+// has no color for it.
+func (plot *Chart) hoverColor(info DataInfo) color.Color {
+	colorer, ok := plot.renderer.(interface {
+		hoverColor(int) color.Color
+	})
+	if !ok {
+		return nil
+	}
+
+	if plot.kind == Pie {
+		return colorer.hoverColor(info.Index)
+	}
+	return colorer.hoverColor(info.Series)
+}
+
+// tooltipLabel returns the text of the tooltip for the hovered value.
+func (plot *Chart) tooltipLabel(info HoverInfo) string {
+	if plot.options.tooltipText != nil {
+		return plot.options.tooltipText(info)
+	}
+
+	name := ""
+	if plot.kind == Pie {
+		slices := plot.Slices()
+		if info.Index >= 0 && info.Index < len(slices) {
+			name = slices[info.Index].Name
+		}
+	} else {
+		series := plot.Series()
+		if info.Series >= 0 && info.Series < len(series) {
+			name = series[info.Series].Name
+		}
+	}
+
+	value := formatNumber(info.Value)
+	switch plot.kind {
+	case Pie:
+		total := 0.0
+		for _, slice := range plot.Slices() {
+			total += slice.Value
+		}
+		percent := 0.0
+		if total != 0 {
+			percent = info.Value / total * 100
+		}
+		if name == "" {
+			return fmt.Sprintf("%s (%.0f%%)", value, percent)
+		}
+		return fmt.Sprintf("%s: %s (%.0f%%)", name, value, percent)
+	case Scatter:
+		series := plot.Series()
+		x := 0.0
+		if info.Series >= 0 && info.Series < len(series) && info.Index >= 0 && info.Index < len(series[info.Series].Samples) {
+			x = series[info.Series].Samples[info.Index].X
+		}
+		if name == "" {
+			return fmt.Sprintf("%s, %s", formatNumber(x), value)
+		}
+		return fmt.Sprintf("%s: %s, %s", name, formatNumber(x), value)
+	case Histogram:
+		if info.Index >= 0 && info.Index < len(plot.options.xLabels) {
+			return plot.options.xLabels[info.Index] + ": " + value
+		}
+		plot.locker.Lock()
+		bins := append([]bin(nil), plot.bins...)
+		plot.locker.Unlock()
+		if info.Index >= 0 && info.Index < len(bins) {
+			return fmt.Sprintf("%s – %s: %s",
+				formatNumber(bins[info.Index].from), formatNumber(bins[info.Index].to), value)
+		}
+		return value
+	default:
+		if name == "" {
+			return value
+		}
+		return name + ": " + value
+	}
+}
+
+// Refresh redraws the chart.
 //
 // Implements: fyne.Widget
 func (plot *Chart) Refresh() {
 	if plot.renderer != nil {
 		plot.renderer.Refresh()
 	}
+}
+
+// computeBins counts the values in the given number of bins.
+func computeBins(values []float64, count int) []bin {
+	if len(values) == 0 || count < 1 {
+		return nil
+	}
+
+	sorted := append([]float64(nil), values...)
+	sort.Float64s(sorted)
+
+	minValue, maxValue := sorted[0], sorted[len(sorted)-1]
+	step := (maxValue - minValue) / float64(count)
+	if step == 0 {
+		step = 1
+	}
+
+	bins := make([]bin, count)
+	for i := range bins {
+		bins[i] = bin{from: minValue + float64(i)*step, to: minValue + float64(i+1)*step}
+	}
+	for _, value := range sorted {
+		index := int((value - minValue) / step)
+		if index >= count {
+			index = count - 1
+		}
+		bins[index].count++
+	}
+	return bins
+}
+
+// seriesRange returns the minimum and maximum values of all the series.
+func seriesRange(series []Series) (minX, maxX, minY, maxY float64) {
+	minX, maxX = math.Inf(1), math.Inf(-1)
+	minY, maxY = math.Inf(1), math.Inf(-1)
+
+	for _, s := range series {
+		for _, sample := range s.Samples {
+			minX = math.Min(minX, sample.X)
+			maxX = math.Max(maxX, sample.X)
+			minY = math.Min(minY, sample.Y)
+			maxY = math.Max(maxY, sample.Y)
+		}
+	}
+	if math.IsInf(minX, 1) {
+		return 0, 1, 0, 1
+	}
+	return minX, maxX, minY, maxY
 }

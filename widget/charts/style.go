@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"strconv"
+	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
@@ -163,15 +164,38 @@ func formatValue(value float64) string {
 	}
 }
 
-// dataRange returns the minimum and the maximum of all the data lines. The zero
-// is included when origin is true, so the zero axis is always visible.
-func dataRange(data [][]float32, origin bool) (min, max float64) {
+// formatNumber formats a value for a tooltip: short, with at most three decimals
+// and no floating point noise.
+func formatNumber(value float64) string {
+	abs := math.Abs(value)
+	var text string
+	switch {
+	case abs >= 1e9:
+		return fmt.Sprintf("%.1fG", value/1e9)
+	case abs >= 1e6:
+		return fmt.Sprintf("%.1fM", value/1e6)
+	case abs >= 1e4:
+		return fmt.Sprintf("%.1fk", value/1e3)
+	case abs >= 100:
+		return fmt.Sprintf("%.0f", value)
+	case abs >= 10:
+		text = fmt.Sprintf("%.1f", value)
+	case abs >= 1:
+		text = fmt.Sprintf("%.2f", value)
+	default:
+		return strconv.FormatFloat(value, 'g', 3, 64)
+	}
+	return strings.TrimRight(strings.TrimRight(text, "0"), ".")
+}
+
+// yRange returns the vertical range of the series. The zero is included when
+// origin is true, so the zero axis is always visible.
+func yRange(series []Series, origin bool) (min, max float64) {
 	min, max = math.Inf(1), math.Inf(-1)
-	for _, line := range data {
-		for _, value := range line {
-			v := float64(value)
-			min = math.Min(min, v)
-			max = math.Max(max, v)
+	for _, s := range series {
+		for _, sample := range s.Samples {
+			min = math.Min(min, sample.Y)
+			max = math.Max(max, sample.Y)
 		}
 	}
 	if math.IsInf(min, 1) {
@@ -187,46 +211,44 @@ func dataRange(data [][]float32, origin bool) (min, max float64) {
 	return min, max
 }
 
-// decimate reduces a data line to at most two values per column, keeping the
-// minimum and the maximum of each column. This keeps the shape of the line,
-// including the spikes, while drawing much less points.
-func decimate(data []float32, columns int) []float32 {
-	if columns < 1 || len(data) <= columns*2 {
-		return data
+// xRange returns the horizontal range of the series.
+func xRange(series []Series) (min, max float64) {
+	min, max = math.Inf(1), math.Inf(-1)
+	for _, s := range series {
+		for _, sample := range s.Samples {
+			min = math.Min(min, sample.X)
+			max = math.Max(max, sample.X)
+		}
 	}
+	if math.IsInf(min, 1) {
+		return 0, 1
+	}
+	if max == min {
+		max = min + 1
+	}
+	return min, max
+}
 
-	out := make([]float32, 0, columns*2)
-	step := float64(len(data)) / float64(columns)
-	for column := 0; column < columns; column++ {
-		from := int(float64(column) * step)
-		to := int(float64(column+1) * step)
-		if to > len(data) {
-			to = len(data)
-		}
-		if from >= to {
-			continue
-		}
-		min, max := data[from], data[from]
-		for _, value := range data[from:to] {
-			if value < min {
-				min = value
-			}
-			if value > max {
-				max = value
-			}
-		}
-		out = append(out, min, max)
-	}
-	return out
+// axisFor returns the y range and the ticks of the series.
+func axisFor(series []Series, count int) (min, max float64, ticks []float64) {
+	min, max = yRange(series, true)
+	return axisRange(min, max, count)
 }
 
 // axisRange returns the range to display and the ticks to draw. The range is
 // rounded to the ticks, so the grid lines are always inside the plot area.
-func axisRange(data [][]float32, origin bool, count int) (min, max float64, ticks []float64) {
-	min, max = dataRange(data, origin)
+func axisRange(min, max float64, count int) (roundedMin, roundedMax float64, ticks []float64) {
 	ticks = niceTicks(min, max, count)
 	if len(ticks) > 1 {
 		min, max = ticks[0], ticks[len(ticks)-1]
 	}
 	return min, max, ticks
+}
+
+// format formats a value with the YFormat function, or with the default format.
+func (o *options) format(value float64) string {
+	if o.yFormat != nil {
+		return o.yFormat(value)
+	}
+	return formatValue(value)
 }

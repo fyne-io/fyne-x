@@ -11,20 +11,20 @@ import (
 	"github.com/srwiley/rasterx"
 )
 
-var _ fyne.WidgetRenderer = (*scatterRenderer)(nil) // ensure that the interface is respected
-var _ Rasterizer = (*scatterRenderer)(nil)          // ensure that the interface is respected
+var _ fyne.WidgetRenderer = (*scatterRenderer)(nil)
+var _ Pointable = (*scatterRenderer)(nil)
+var _ Rasterizer = (*scatterRenderer)(nil)
 var _ Overlayable = (*scatterRenderer)(nil)
 
 // scatterRenderer draws the data as a cloud of points, one color per series, with
 // the same grid and labels as the other cartesian charts.
 type scatterRenderer struct {
-	chart      *Chart
-	image      *canvas.Raster
-	chrome     *chartChrome
-	overlay    *fyne.Container
-	cache      rasterCache
-	size       fyne.Size
-	rasterSize fyne.Size
+	chart   *Chart
+	image   *canvas.Raster
+	chrome  *chartChrome
+	overlay *fyne.Container
+	cache   rasterCache
+	size    fyne.Size
 }
 
 func newScatterRenderer(c *Chart) *scatterRenderer {
@@ -60,6 +60,107 @@ func (s *scatterRenderer) Overlay() *fyne.Container {
 	return s.overlay
 }
 
+func (s *scatterRenderer) AtIndex(dataline, index int) *DataInfo {
+	s.chart.locker.Lock()
+	defer s.chart.locker.Unlock()
+
+	if dataline < 0 || dataline >= len(s.chart.series) {
+		return nil
+	}
+	samples := s.chart.series[dataline].Samples
+	if index < 0 || index >= len(samples) {
+		return nil
+	}
+
+	pos, size := s.chrome.plotRect(s.size)
+	rawMinX, rawMaxX := xRange(s.chart.series)
+	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
+	rawMinY, rawMaxY := yRange(s.chart.series, false)
+	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+	sample := samples[index]
+
+	return &DataInfo{
+		Value:    float32(sample.Y),
+		Series:   dataline,
+		Index:    index,
+		Position: s.dataPosition(sample, pos, size, minX, maxX, minY, maxY),
+	}
+}
+
+// AtPointer returns the sample that is the closest to the pointer, or nothing
+// when the pointer is too far from every point.
+func (s *scatterRenderer) AtPointer(event fyne.PointEvent) []DataInfo {
+	s.chart.locker.Lock()
+	defer s.chart.locker.Unlock()
+
+	if len(s.chart.series) == 0 {
+		return nil
+	}
+	pos, size := s.chrome.plotRect(s.size)
+	if !insidePlot(event.Position, pos, size, 6) {
+		return nil
+	}
+
+	rawMinX, rawMaxX := xRange(s.chart.series)
+	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
+	rawMinY, rawMaxY := yRange(s.chart.series, false)
+	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+
+	best := DataInfo{}
+	bestDistance := float32(math.MaxFloat32)
+	found := false
+	for seriesIndex, series := range s.chart.series {
+		for index, sample := range series.Samples {
+			position := s.dataPosition(sample, pos, size, minX, maxX, minY, maxY)
+			distance := distanceBetween(event.Position, position)
+			if distance < bestDistance {
+				bestDistance = distance
+				found = true
+				best = DataInfo{
+					Value:    float32(sample.Y),
+					Series:   seriesIndex,
+					Index:    index,
+					Position: position,
+				}
+			}
+		}
+	}
+
+	// the pointer must be near a point, so hovering the empty space does not show
+	// a random value
+	if !found || bestDistance > 24+s.chart.options.pointRadius {
+		return nil
+	}
+	return []DataInfo{best}
+}
+
+// dataPosition returns the position of a sample in the plot area. It uses the
+// same padding as the raster, so the tooltip matches the drawn points.
+func (s *scatterRenderer) dataPosition(sample Sample, pos fyne.Position, size fyne.Size, minX, maxX, minY, maxY float64) fyne.Position {
+	spanX, spanY := maxX-minX, maxY-minY
+	if spanX == 0 {
+		spanX = 1
+	}
+	if spanY == 0 {
+		spanY = 1
+	}
+
+	pad := float64(s.chart.options.pointRadius) + 1/float64(scaling(s.image))
+	return fyne.NewPos(
+		pos.X+float32(pad+(sample.X-minX)/spanX*(float64(size.Width)-2*pad)),
+		pos.Y+float32(pad+(maxY-sample.Y)/spanY*(float64(size.Height)-2*pad)),
+	)
+}
+
+// hoverColor returns the color of a series.
+func (s *scatterRenderer) hoverColor(series int) color.Color {
+	colors := s.colors(s.palette())
+	if series < 0 || series >= len(colors) {
+		return nil
+	}
+	return colors[series]
+}
+
 func (s *scatterRenderer) Refresh() {
 	if s.size.Width == 0 {
 		return
@@ -72,71 +173,47 @@ func (s *scatterRenderer) Refresh() {
 
 func (s *scatterRenderer) layoutSize(size fyne.Size) {
 	pal := s.palette()
-	xMin, xMax, yMin, yMax, xTicks, yTicks := s.ranges()
-	s.chrome.layoutValues(size, xMin, xMax, yMin, yMax, xTicks, yTicks, s.chart.options, pal)
+
+	minX, maxX := xRange(s.chart.series)
+	minY, maxY := yRange(s.chart.series, false)
+	minX, maxX, xTicks := axisRange(minX, maxX, 4)
+	minY, maxY, yTicks := axisRange(minY, maxY, 4)
+
+	s.chrome.layoutValues(size, minX, maxX, minY, maxY, xTicks, yTicks, &s.chart.options, pal)
 
 	pos, plotSize := s.chrome.plotRect(size)
-	s.chrome.layoutLegend(pos, plotSize, s.chart.options, s.names(), s.colors(pal), pal.foreground)
+	s.chrome.layoutLegend(pos, plotSize, &s.chart.options, s.names(), s.colors(pal), pal.foreground)
 
 	s.overlay.Move(fyne.NewPos(0, 0))
 	s.overlay.Resize(size)
 }
 
-// ranges returns the extents of the data and the ticks of both axes.
-func (s *scatterRenderer) ranges() (xMin, xMax, yMin, yMax float64, xTicks, yTicks []float64) {
-	if len(s.chart.scatter) == 0 {
-		min, max, ticks := axisRange(s.chart.data, true, 4)
-		xMax = 0
-		for _, line := range s.chart.data {
-			if float64(len(line)-1) > xMax {
-				xMax = float64(len(line) - 1)
-			}
-		}
-		return 0, xMax, min, max, nil, ticks
+// scheme returns the color scheme used for the series.
+func (s *scatterRenderer) scheme(pal palette) Scheme {
+	if s.chart.options.scheme != nil {
+		return s.chart.options.scheme
 	}
-
-	xMin, xMax = math.Inf(1), math.Inf(-1)
-	yMin, yMax = math.Inf(1), math.Inf(-1)
-	for _, series := range s.chart.scatter {
-		for _, sample := range series.Samples {
-			xMin = math.Min(xMin, sample.X)
-			xMax = math.Max(xMax, sample.X)
-			yMin = math.Min(yMin, sample.Y)
-			yMax = math.Max(yMax, sample.Y)
-		}
-	}
-	if math.IsInf(xMin, 1) {
-		return 0, 1, 0, 1, nil, nil
-	}
-
-	xTicks = niceTicks(xMin, xMax, 4)
-	xMin, xMax = xTicks[0], xTicks[len(xTicks)-1]
-	yTicks = niceTicks(yMin, yMax, 4)
-	yMin, yMax = yTicks[0], yTicks[len(yTicks)-1]
-	return xMin, xMax, yMin, yMax, xTicks, yTicks
+	return pal.series
 }
 
 func (s *scatterRenderer) names() []string {
-	if len(s.chart.scatter) > 0 {
-		names := make([]string, len(s.chart.scatter))
-		for i, series := range s.chart.scatter {
-			names[i] = series.Name
-		}
-		return names
+	names := make([]string, len(s.chart.series))
+	for i, series := range s.chart.series {
+		names[i] = series.Name
 	}
-	return s.chart.options.SeriesNames
+	return names
 }
 
 func (s *scatterRenderer) colors(pal palette) []color.Color {
-	count := len(s.chart.scatter)
-	if count == 0 {
-		count = len(s.chart.data)
-	}
-	colors := make([]color.Color, count)
-	for i := range colors {
-		colors[i] = pal.series.ColorAt(i)
-		if i == 0 && s.chart.options.LineColor != nil {
-			colors[i] = s.chart.options.LineColor
+	scheme := s.scheme(pal)
+	colors := make([]color.Color, len(s.chart.series))
+	for i, series := range s.chart.series {
+		colors[i] = scheme.ColorAt(i)
+		if series.Color != nil {
+			colors[i] = series.Color
+		}
+		if i == 0 && s.chart.options.lineColor != nil {
+			colors[i] = s.chart.options.lineColor
 		}
 	}
 	return colors
@@ -152,73 +229,47 @@ func (s *scatterRenderer) raster(w, h int) image.Image {
 	s.chart.locker.Lock()
 	defer s.chart.locker.Unlock()
 
-	if w <= 1 || h <= 1 {
+	if len(s.chart.series) == 0 || w <= 1 || h <= 1 {
 		return image.NewAlpha(image.Rect(0, 0, 1, 1))
 	}
 
-	radius := float64(s.chart.options.PointRadius) * float64(scaling(s.image))
+	pal := s.palette()
+	colors := s.colors(pal)
+
+	rawMinX, rawMaxX := xRange(s.chart.series)
+	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
+	rawMinY, rawMaxY := yRange(s.chart.series, false)
+	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+	spanX, spanY := maxX-minX, maxY-minY
+	if spanX == 0 {
+		spanX = 1
+	}
+	if spanY == 0 {
+		spanY = 1
+	}
+
+	radius := float64(s.chart.options.pointRadius) * float64(scaling(s.image))
 	pad := radius + 1
 	scanner := s.cache.scannerFor(w, h)
 	filler := createFiller(scanner)
 
-	// all the points of a series are added to the same filler, Draw composites
-	// the whole image so it must be called once per color, not once per point
-	drawSeries := func(col color.Color, points func(add func(x, y float64))) {
-		filler.SetColor(col)
-		points(func(x, y float64) {
-			rasterx.AddCircle(x, y, radius, filler)
-		})
+	scaleX := func(value float64) float64 {
+		return pad + (value-minX)/spanX*(float64(w)-2*pad)
+	}
+	scaleY := func(value float64) float64 {
+		return pad + (maxY-value)/spanY*(float64(h)-2*pad)
+	}
+
+	for index, series := range s.chart.series {
+		if len(series.Samples) == 0 {
+			continue
+		}
+		filler.SetColor(colors[index])
+		for _, sample := range series.Samples {
+			rasterx.AddCircle(scaleX(sample.X), scaleY(sample.Y), radius, filler)
+		}
 		filler.Draw()
 		filler.Clear()
-	}
-
-	if len(s.chart.scatter) > 0 {
-		pal := s.palette()
-		xMin, xMax, yMin, yMax, _, _ := s.ranges()
-		scaleX := func(value float64) float64 {
-			return pad + (value-xMin)/(xMax-xMin)*(float64(w)-2*pad)
-		}
-		scaleY := func(value float64) float64 {
-			return pad + (yMax-value)/(yMax-yMin)*(float64(h)-2*pad)
-		}
-
-		for index, series := range s.chart.scatter {
-			col := pal.series.ColorAt(index)
-			if index == 0 && s.chart.options.LineColor != nil {
-				col = s.chart.options.LineColor
-			}
-			series := series
-			drawSeries(col, func(add func(x, y float64)) {
-				for _, sample := range series.Samples {
-					add(scaleX(sample.X), scaleY(sample.Y))
-				}
-			})
-		}
-		return s.cache.image()
-	}
-
-	if len(s.chart.data) == 0 || len(s.chart.data[0]) == 0 {
-		return image.NewAlpha(image.Rect(0, 0, w, h))
-	}
-
-	pal := s.palette()
-	min, max, _ := axisRange(s.chart.data, true, 4)
-	scaleY := func(value float64) float64 {
-		return pad + (max-value)/(max-min)*(float64(h)-2*pad)
-	}
-
-	for index, data := range s.chart.data {
-		col := pal.series.ColorAt(index)
-		if index == 0 && s.chart.options.LineColor != nil {
-			col = s.chart.options.LineColor
-		}
-		steps := (float64(w) - 2*pad) / math.Max(1, float64(len(data)-1))
-		data := data
-		drawSeries(col, func(add func(x, y float64)) {
-			for i, value := range data {
-				add(pad+float64(i)*steps, scaleY(float64(value)))
-			}
-		})
 	}
 
 	return s.cache.image()

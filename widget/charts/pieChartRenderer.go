@@ -5,10 +5,12 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sort"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/theme"
 	"github.com/srwiley/rasterx"
 	"golang.org/x/image/math/fixed"
 )
@@ -19,13 +21,21 @@ var _ Overlayable = (*pieChartRenderer)(nil)
 var _ Rasterizer = (*pieChartRenderer)(nil)
 
 type pieChartRenderer struct {
-	chart      *Chart
-	image      *canvas.Raster
-	overlay    *fyne.Container
-	legend     *chartLegend
-	cache      rasterCache
-	size       fyne.Size
-	rasterSize fyne.Size
+	chart     *Chart
+	image     *canvas.Raster
+	overlay   *fyne.Container
+	legend    *chartLegend
+	labels    *fyne.Container
+	labelList []*sliceLabel
+	cache     rasterCache
+	size      fyne.Size
+}
+
+// sliceLabel is the label of one slice, with its two leader lines.
+type sliceLabel struct {
+	line *canvas.Line
+	flat *canvas.Line
+	text *canvas.Text
 }
 
 func newPieChartRenderer(chart *Chart) *pieChartRenderer {
@@ -33,84 +43,144 @@ func newPieChartRenderer(chart *Chart) *pieChartRenderer {
 		chart:   chart,
 		overlay: container.NewWithoutLayout(),
 		legend:  newLegend(),
+		labels:  container.NewWithoutLayout(),
 	}
-
 	p.image = canvas.NewRaster(p.raster)
-
 	return p
 }
 
-// values returns the values of the slices, from the slices or from the raw data.
-func (p *pieChartRenderer) values() []float32 {
-	if len(p.chart.slices) > 0 {
-		values := make([]float32, len(p.chart.slices))
-		for i, slice := range p.chart.slices {
-			values[i] = float32(slice.Value)
-		}
-		return values
+// values returns the values of the slices.
+func (p *pieChartRenderer) values() []float64 {
+	values := make([]float64, len(p.chart.slices))
+	for i, slice := range p.chart.slices {
+		values[i] = slice.Value
 	}
-	if len(p.chart.data) == 0 {
+	return values
+}
+
+// names returns the name of each slice.
+func (p *pieChartRenderer) names() []string {
+	names := make([]string, len(p.chart.slices))
+	for i, slice := range p.chart.slices {
+		names[i] = slice.Name
+		if names[i] == "" {
+			names[i] = fmt.Sprintf("Slice %d", i+1)
+		}
+	}
+	return names
+}
+
+// scheme returns the color scheme used for the slices.
+func (p *pieChartRenderer) scheme(pal palette) Scheme {
+	if p.chart.options.scheme != nil {
+		return p.chart.options.scheme
+	}
+	return pal.series
+}
+
+// colors returns the color of each slice.
+func (p *pieChartRenderer) colors(pal palette) []color.Color {
+	scheme := p.scheme(pal)
+	colors := make([]color.Color, len(p.chart.slices))
+	for i, slice := range p.chart.slices {
+		colors[i] = scheme.ColorAt(i)
+		if slice.Color != nil {
+			colors[i] = slice.Color
+		}
+	}
+	return colors
+}
+
+func (*pieChartRenderer) sum(values []float64) float64 {
+	var sum float64
+	for _, value := range values {
+		sum += value
+	}
+	return sum
+}
+
+func (*pieChartRenderer) getAngle(sum, value float64) float64 {
+	return 360.0 * value / sum
+}
+
+func (p *pieChartRenderer) AtIndex(_, index int) *DataInfo {
+	p.chart.locker.Lock()
+	defer p.chart.locker.Unlock()
+	return p.indexLocked(index)
+}
+
+// indexLocked returns the data of a slice. The caller must hold the chart lock.
+func (p *pieChartRenderer) indexLocked(index int) *DataInfo {
+	if index < 0 || index >= len(p.chart.slices) {
 		return nil
 	}
-	return p.chart.data[0]
-}
-
-// series returns the names and the colors of the slices.
-func (p *pieChartRenderer) series(pal palette) (names []string, colors []color.Color) {
 	values := p.values()
-	scheme := p.chart.options.Scheme
-	if scheme == nil {
-		scheme = pal.series
+	total := p.sum(values)
+
+	var angle, start float64
+	for i, value := range values {
+		next := p.getAngle(total, value)
+		if i == index {
+			angle, start = next, angle
+			break
+		}
+		angle += next
 	}
 
-	for i := range values {
-		name := ""
-		if i < len(p.chart.slices) {
-			name = p.chart.slices[i].Name
-		}
-		if name == "" {
-			name = fmt.Sprintf("Slice %d", i+1)
-		}
-		names = append(names, name)
-		colors = append(colors, scheme.ColorAt(i))
+	w := p.image.Size().Width
+	h := p.image.Size().Height
+	radius := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.lineWidth)*2
+	bisector := start + angle/2
+	position := fyne.NewPos(
+		w/2+float32(radius*0.5*math.Cos((bisector-90)*math.Pi/180)),
+		h/2+float32(radius*0.5*math.Sin((bisector-90)*math.Pi/180)),
+	)
+	return &DataInfo{
+		Value:    float32(p.chart.slices[index].Value),
+		Series:   0,
+		Index:    index,
+		Position: position,
 	}
-	return names, colors
 }
 
-func (*pieChartRenderer) AtIndex(_, i int) *DataInfo {
-	//TODO
-	return nil
-}
-
+// AtPointer returns the slice pointed by the pointer.
 func (p *pieChartRenderer) AtPointer(pos fyne.PointEvent) []DataInfo {
-	data := p.values() // only one series is possible with pie chart
-	total := p.sum(data)
+	p.chart.locker.Lock()
+	defer p.chart.locker.Unlock()
+
+	values := p.values()
+	total := p.sum(values)
+	if total == 0 {
+		return nil
+	}
+
 	w := p.image.Size().Width
 	h := p.image.Size().Height
 	center := fyne.NewPos(w/2, h/2)
-	r := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.LineWidth)*2
-	currAngle := 0.0
-	for _, d := range data {
-		angle := p.getAngle(total, d)
-		y := h - pos.Position.Y
-		if p.pointInSector(r, center, fyne.NewPos(pos.Position.X, y), angle, currAngle) {
-			point := DataInfo{}
-			point.Value = d
+	radius := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.lineWidth)*2
 
-			// data coord is in the "inner middle" of the pie slice
-			// so we need to calculate the bisector axis and get
-			// x and y at the center of the radius
-			bisector := currAngle + angle/2
-			r /= 2
-			px := center.X + float32(r*math.Cos((bisector-90)*math.Pi/180))
-			py := center.Y + float32(r*math.Sin((bisector-90)*math.Pi/180))
-			point.Position = fyne.NewPos(px, py)
-
-			return []DataInfo{point}
+	var currentAngle float64
+	for i, value := range values {
+		angle := p.getAngle(total, value)
+		if p.pointInSector(radius, center, fyne.NewPos(pos.Position.X, h-pos.Position.Y), angle, currentAngle) {
+			info := p.indexLocked(i)
+			if info == nil {
+				return nil
+			}
+			return []DataInfo{*info}
 		}
-		currAngle += angle
+		currentAngle += angle
 	}
-	return []DataInfo{}
+	return nil
+}
+
+// hoverColor returns the color of a slice.
+func (p *pieChartRenderer) hoverColor(index int) color.Color {
+	colors := p.colors(p.palette())
+	if index < 0 || index >= len(colors) {
+		return nil
+	}
+	return colors[index]
 }
 
 func (pieChartRenderer) Destroy() {}
@@ -122,16 +192,11 @@ func (p *pieChartRenderer) Image() *canvas.Raster {
 func (p *pieChartRenderer) Layout(size fyne.Size) {
 	p.size = size
 	p.layoutSize(size)
-	if p.rasterSize != size {
-		p.rasterSize = size
-		p.image.Refresh()
-	}
 }
 
 func (p *pieChartRenderer) layoutSize(size fyne.Size) {
 	pal := p.palette()
-	names, colors := p.series(pal)
-	legendSize := p.legend.layout(names, colors, pal.foreground)
+	legendSize := p.legend.layout(p.names(), p.colors(pal), pal.foreground)
 	p.legend.box.Resize(legendSize)
 
 	legendWidth := float32(0)
@@ -145,6 +210,8 @@ func (p *pieChartRenderer) layoutSize(size fyne.Size) {
 
 	p.overlay.Move(fyne.NewPos(0, 0))
 	p.overlay.Resize(size)
+
+	p.layoutLabels(fyne.NewSize(size.Width-legendWidth, size.Height))
 }
 
 func (p *pieChartRenderer) MinSize() fyne.Size {
@@ -161,61 +228,197 @@ func (p *pieChartRenderer) Refresh() {
 }
 
 func (p *pieChartRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{p.image, p.legend.box, p.overlay}
+	return []fyne.CanvasObject{p.image, p.labels, p.legend.box, p.overlay}
 }
 
 func (p *pieChartRenderer) Overlay() *fyne.Container {
 	return p.overlay
 }
 
-func (p *pieChartRenderer) raster(w, h int) image.Image {
+// labelAt returns the label of the slice at the given index, creating it if needed.
+func (p *pieChartRenderer) labelAt(index int) *sliceLabel {
+	for len(p.labelList) <= index {
+		label := &sliceLabel{
+			line: canvas.NewLine(color.Transparent),
+			flat: canvas.NewLine(color.Transparent),
+			text: canvas.NewText("", color.Transparent),
+		}
+		p.labelList = append(p.labelList, label)
+		p.labels.Add(label.line)
+		p.labels.Add(label.flat)
+		p.labels.Add(label.text)
+	}
+	return p.labelList[index]
+}
 
+// layoutLabels places the slice labels around the pie, with leader lines.
+func (p *pieChartRenderer) layoutLabels(size fyne.Size) {
+	values := p.values()
+	total := p.sum(values)
+	if !p.chart.options.sliceLabels || total == 0 || size.Width < 2 || size.Height < 2 {
+		p.hideLabels(0)
+		return
+	}
+
+	pal := p.palette()
+	textSize := theme.TextSize() - 3
+	cx, cy := size.Width/2, size.Height/2
+	radius := float32(math.Min(float64(size.Width), float64(size.Height))/2 - float64(p.chart.options.lineWidth)*2)
+	if radius <= 0 {
+		p.hideLabels(0)
+		return
+	}
+
+	type entry struct {
+		index  int
+		anchor fyne.Position
+		elbow  float32
+		y      float32
+		right  bool
+	}
+
+	left, right := []entry{}, []entry{}
+	var angle float64
+	for i, value := range values {
+		sliceAngle := p.getAngle(total, value)
+		mid := angle + sliceAngle/2
+		angle += sliceAngle
+
+		rot := (mid - 90) * math.Pi / 180
+		cos, sin := math.Cos(rot), math.Sin(rot)
+		entry := entry{
+			index:  i,
+			anchor: fyne.NewPos(cx+radius*0.95*float32(cos), cy+radius*0.95*float32(sin)),
+			elbow:  cx + radius*1.14*float32(cos),
+			y:      cy + radius*1.14*float32(sin),
+			right:  cos >= 0,
+		}
+		if entry.right {
+			right = append(right, entry)
+		} else {
+			left = append(left, entry)
+		}
+	}
+
+	// spread the labels of each side, so they do not overlap
+	spread := func(entries []entry) {
+		sort.Slice(entries, func(i, j int) bool { return entries[i].y < entries[j].y })
+		gap := textSize + 4
+		for i := 1; i < len(entries); i++ {
+			if entries[i].y < entries[i-1].y+gap {
+				entries[i].y = entries[i-1].y + gap
+			}
+		}
+	}
+	spread(left)
+	spread(right)
+
+	// keep the labels inside the chart
+	maxY := size.Height - textSize - 2
+	for i := range left {
+		if left[i].y > maxY {
+			left[i].y = maxY
+		}
+	}
+	for i := range right {
+		if right[i].y > maxY {
+			right[i].y = maxY
+		}
+	}
+
+	colors := p.colors(pal)
+	placed := 0
+	for _, entries := range [][]entry{left, right} {
+		for _, entry := range entries {
+			label := p.labelAt(entry.index)
+
+			label.line.Position1 = entry.anchor
+			label.line.Position2 = fyne.NewPos(entry.elbow, entry.y)
+			label.line.StrokeColor = pal.muted
+			label.line.StrokeWidth = 1
+			label.line.Show()
+
+			end := entry.elbow + 10
+			if !entry.right {
+				end = entry.elbow - 10
+			}
+			label.flat.Position1 = fyne.NewPos(entry.elbow, entry.y)
+			label.flat.Position2 = fyne.NewPos(end, entry.y)
+			label.flat.StrokeColor = pal.muted
+			label.flat.StrokeWidth = 1
+			label.flat.Show()
+
+			name := p.names()[entry.index]
+			label.text.Text = fmt.Sprintf("%s %.0f%%", name, values[entry.index]/total*100)
+			label.text.TextSize = textSize
+			label.text.Color = colors[entry.index]
+			label.text.Resize(label.text.MinSize())
+
+			x := end + 4
+			if !entry.right {
+				x = end - 4 - label.text.MinSize().Width
+			}
+			label.text.Move(fyne.NewPos(x, entry.y-textSize/2))
+			label.text.Show()
+			placed++
+		}
+	}
+	p.hideLabels(placed)
+}
+
+// hideLabels hides the labels from the given index.
+func (p *pieChartRenderer) hideLabels(index int) {
+	for i := index; i < len(p.labelList); i++ {
+		p.labelList[i].line.Hide()
+		p.labelList[i].flat.Hide()
+		p.labelList[i].text.Hide()
+	}
+}
+
+func (p *pieChartRenderer) raster(w, h int) image.Image {
 	p.chart.locker.Lock()
 	defer p.chart.locker.Unlock()
 
-	data := p.values()
-	if len(data) == 0 {
+	if len(p.chart.slices) == 0 || w <= 1 || h <= 1 {
+		return image.NewAlpha(image.Rect(0, 0, 1, 1))
+	}
+
+	values := p.values()
+	total := p.sum(values)
+	if total == 0 {
 		return image.NewAlpha(image.Rect(0, 0, w, h))
 	}
-	if w == 0 || h == 0 {
-		return image.NewAlpha(image.Rect(0, 0, 1, 1))
+
+	pal := p.palette()
+	colors := p.colors(pal)
+	separator := p.chart.options.lineColor
+	if separator == nil {
+		separator = pal.background
 	}
 
 	scanner := p.cache.scannerFor(w, h)
 	scanner.SetColor(color.Transparent)
+
 	var angle float64
 	cx, cy := float64(w)/2, float64(h)/2
-	r := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.LineWidth)*2
-	px, py := cx, cy-r // start on the right side
-	total := p.sum(data)
-
-	pal := p.palette()
-	scheme := p.chart.options.Scheme
-	if scheme == nil {
-		scheme = pal.series
-	}
+	r := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.lineWidth)*2
+	px, py := cx, cy-r
 
 	filler := createFiller(scanner)
-	for i, d := range data {
-		col := scheme.ColorAt(i)
-
-		filler.SetColor(col)
-		angle += p.getAngle(total, d)
+	for i, value := range values {
+		filler.SetColor(colors[i])
+		angle += p.getAngle(total, value)
 		px, py = p.piePart(cx, cy, px, py, r, angle, filler)
 	}
 
-	if p.chart.options.LineWidth > 0 {
-		separator := p.chart.options.LineColor
-		if separator == nil {
-			separator = pal.background
-		}
+	if p.chart.options.lineWidth > 0 {
 		stroker := rasterx.NewStroker(w, h, scanner)
-		stroker.SetStroke(fixed.Int26_6(64*float64(p.chart.options.LineWidth*scaling(p.image))), 64, nil, nil, nil, rasterx.ArcClip)
+		stroker.SetStroke(fixed.Int26_6(64*float64(p.chart.options.lineWidth*scaling(p.image))), 64, nil, nil, nil, rasterx.ArcClip)
 		px, py = cx, cy-r
 		angle = 0.0
-		for _, d := range data {
+		for _, value := range values {
+			angle += p.getAngle(total, value)
 			stroker.SetColor(separator)
-			angle += p.getAngle(total, d)
 			px, py = p.piePart(cx, cy, px, py, r, angle, stroker)
 		}
 	}
@@ -223,19 +426,7 @@ func (p *pieChartRenderer) raster(w, h int) image.Image {
 	return p.cache.image()
 }
 
-func (*pieChartRenderer) sum(data []float32) float64 {
-	var sum float32
-	for _, d := range data {
-		sum += d
-	}
-	return float64(sum)
-}
-
-func (*pieChartRenderer) getAngle(sum float64, d float32) float64 {
-	return 360.0 * float64(d) / sum
-}
-
-func (*pieChartRenderer) piePart(cx, cy, fx, fy, r, angle float64, ra rasterx.Adder) (float64, float64) {
+func (p *pieChartRenderer) piePart(cx, cy, fx, fy, r, angle float64, ra rasterx.Adder) (float64, float64) {
 	rot := (angle - 90) * math.Pi / 180.0
 	px := cx + r*math.Cos(rot)
 	py := cy + r*math.Sin(rot)
@@ -256,7 +447,6 @@ func (p *pieChartRenderer) pointInSector(radius float64, center, pos fyne.Positi
 	endAngle := startAngle + dataAngle
 	polarRadius := math.Sqrt(x*x + y*y)
 
-	// angle should be in range [0, 2*pi]
 	angle := math.Atan2(y, x) * 360 / (2 * math.Pi)
 	angle = -(angle - 90)
 	if angle < 0 {

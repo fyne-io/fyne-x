@@ -2,58 +2,132 @@ package charts
 
 import "image/color"
 
-// Options holds the options for the plot.
-type Options struct {
+// Option configures a chart at creation.
+type Option func(*options)
 
-	// LineWidth is the width of the line, and the gap between the bars.
-	// Default to 2.
-	LineWidth float32
-
-	// Fill fills the area below the line chart with the series color.
-	Fill bool
-
-	// FillColor is the background that fills the "line" chart (below the line).
-	// It overrides Fill when it is set.
-	FillColor color.Color
-
-	// LineColor is the color of the line. Default is the primary color of the theme.
-	LineColor color.Color
-
-	// Scheme is the color scheme for the chart.
-	// Note: Pie chart uses this to define the colors of the data.
-	// Default is a categorical scheme built from the primary color of the theme.
-	Scheme Scheme
-
-	// SeriesNames are the names of the data series, shown in the legend.
-	SeriesNames []string
-
-	// DisableLegend hides the legend.
-	DisableLegend bool
-
-	// DisableGrid hides the grid and the zero axis.
-	DisableGrid bool
-
-	// DisableLabels hides the value labels and the axis labels.
-	DisableLabels bool
-
-	// XLabels are the labels drawn under the plot area. The first one is aligned
-	// on the left side and the last one on the right side.
-	XLabels []string
-
-	// CornerRadius is the radius of the bar corners. Default to 3.
-	CornerRadius float32
-
-	// PointRadius is the radius of the scatter points. Default to 3.
-	PointRadius float32
-
-	// YFormat formats the values of the value labels. Default to a compact number.
-	YFormat func(float64) string
+// options holds the settings of a chart.
+type options struct {
+	lineWidth    float32
+	fill         bool
+	lineColor    color.Color
+	scheme       Scheme
+	grid         bool
+	labels       bool
+	legend       bool
+	xLabels      []string
+	cornerRadius float32
+	pointRadius  float32
+	barWidth     float32
+	yFormat      func(float64) string
+	bins         int
+	sliceLabels  bool
+	hover        func(HoverInfo)
+	tooltip      bool
+	tooltipText  func(HoverInfo) string
 }
 
-// format formats a value with the YFormat function, or with the default format.
-func (o *Options) format(value float64) string {
-	if o.YFormat != nil {
-		return o.YFormat(value)
+// defaultOptions returns the options used when none is given.
+func defaultOptions() options {
+	return options{
+		lineWidth:    2,
+		grid:         true,
+		labels:       true,
+		legend:       true,
+		cornerRadius: 4,
+		pointRadius:  4,
+		bins:         12,
 	}
-	return formatValue(value)
+}
+
+// WithLineWidth sets the line width, and the gap between the bars.
+func WithLineWidth(width float32) Option {
+	return func(o *options) { o.lineWidth = width }
+}
+
+// WithFill fills the area below a line series.
+func WithFill(fill bool) Option {
+	return func(o *options) { o.fill = fill }
+}
+
+// WithLineColor sets the color of the first line, overriding the theme palette.
+func WithLineColor(c color.Color) Option {
+	return func(o *options) { o.lineColor = c }
+}
+
+// WithScheme sets the color scheme used for the series and the pie slices.
+func WithScheme(scheme Scheme) Option {
+	return func(o *options) { o.scheme = scheme }
+}
+
+// WithGrid shows or hides the grid and the zero axis.
+func WithGrid(show bool) Option {
+	return func(o *options) { o.grid = show }
+}
+
+// WithLabels shows or hides the value labels and the axis labels.
+func WithLabels(show bool) Option {
+	return func(o *options) { o.labels = show }
+}
+
+// WithLegend shows or hides the legend.
+func WithLegend(show bool) Option {
+	return func(o *options) { o.legend = show }
+}
+
+// WithXLabels sets the labels drawn under the categories.
+func WithXLabels(labels ...string) Option {
+	return func(o *options) { o.xLabels = labels }
+}
+
+// WithCornerRadius sets the radius of the bar corners.
+func WithCornerRadius(radius float32) Option {
+	return func(o *options) { o.cornerRadius = radius }
+}
+
+// WithPointRadius sets the radius of the scatter points.
+func WithPointRadius(radius float32) Option {
+	return func(o *options) { o.pointRadius = radius }
+}
+
+// WithBarWidth sets the width of the bars, as a fraction of the category slot.
+// The value is clamped between 0.1 and 1, the default is computed from the
+// number of series.
+func WithBarWidth(width float32) Option {
+	return func(o *options) { o.barWidth = width }
+}
+
+// WithYFormat sets the function used to format the value labels.
+func WithYFormat(format func(float64) string) Option {
+	return func(o *options) { o.yFormat = format }
+}
+
+// WithSliceLabels shows the name and the percentage of each slice of a pie
+// chart, with a line from the slice to the label.
+func WithSliceLabels(show bool) Option {
+	return func(o *options) { o.sliceLabels = show }
+}
+
+// WithHover registers a function called when the pointer moves over a data
+// value of the chart.
+func WithHover(handler func(HoverInfo)) Option {
+	return func(o *options) { o.hover = handler }
+}
+
+// WithTooltip shows a tooltip with the value under the pointer.
+func WithTooltip() Option {
+	return func(o *options) { o.tooltip = true }
+}
+
+// WithTooltipFormatter shows a tooltip with a custom text for the value under
+// the pointer.
+func WithTooltipFormatter(format func(HoverInfo) string) Option {
+	return func(o *options) {
+		o.tooltip = true
+		o.tooltipText = format
+	}
+}
+
+// WithBins sets the number of bins of a histogram.
+func WithBins(count int) Option {
+	return func(o *options) { o.bins = count }
 }

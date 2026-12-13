@@ -1,0 +1,19 @@
+// Package charts provides line, bar, histogram, pie and scatter charts for Fyne.
+//
+// The charts follow the current theme: the colors are read from the theme at each
+// draw, so a theme change is applied to the running application.
+//
+// Data is set with SetSeries for the line, bar and scatter charts, SetSlices for
+// a pie chart, and SetValues or SetBins for a histogram. The style is configured
+// with functional options at creation, and can be changed at runtime with the Set
+// methods:
+//
+//	chart := charts.NewLineChart(charts.WithLineWidth(2), charts.WithFill(true))
+//	chart.SetSeries(
+//		charts.Series{Name: "CPU", Samples: []charts.Sample{{X: 0, Y: 12}, {X: 1, Y: 18}}},
+//		charts.Series{Name: "Memory", Samples: memorySamples},
+//	)
+//
+// See the README of the package for a screenshot of each chart type and the
+// options table.
+package charts
