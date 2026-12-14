@@ -21,6 +21,7 @@ type lineChartRenderer struct {
 	chart   *Chart
 	image   *canvas.Raster
 	chrome  *chartChrome
+	lines   *overlayLines
 	overlay *fyne.Container
 	cache   rasterCache
 	size    fyne.Size
@@ -29,6 +30,7 @@ type lineChartRenderer struct {
 func newLineChartRenderer(p *Chart) *lineChartRenderer {
 	l := &lineChartRenderer{
 		chart:   p,
+		lines:   newOverlayLines(),
 		overlay: container.NewWithoutLayout(),
 	}
 	l.image = canvas.NewRaster(l.raster)
@@ -49,8 +51,8 @@ func (l *lineChartRenderer) AtIndex(dataline, index int) *DataInfo {
 	}
 
 	pos, size := l.chrome.plotRect(l.size)
-	minY, maxY, _ := axisFor(l.chart.series, 4)
-	minX, maxX := xRange(l.chart.series)
+	minY, maxY, _ := axisFor(l.chart.drawSeries(), 4)
+	minX, maxX := xRange(l.chart.drawSeries())
 
 	return &DataInfo{
 		Value:  float32(samples[index].Y),
@@ -77,8 +79,8 @@ func (l *lineChartRenderer) AtPointer(event fyne.PointEvent) []DataInfo {
 		return nil
 	}
 
-	minX, maxX := xRange(l.chart.series)
-	minY, maxY, _ := axisFor(l.chart.series, 4)
+	minX, maxX := xRange(l.chart.drawSeries())
+	minY, maxY, _ := axisFor(l.chart.drawSeries(), 4)
 	spanX, spanY := maxX-minX, maxY-minY
 	if spanX == 0 {
 		spanX = 1
@@ -136,10 +138,11 @@ func (l *lineChartRenderer) Destroy() {}
 func (l *lineChartRenderer) Layout(size fyne.Size) {
 	l.size = size
 	pal := l.palette()
-	minY, maxY, ticks := axisFor(l.chart.series, 4)
+	minY, maxY, ticks := axisFor(l.chart.drawSeries(), 4)
 	l.chrome.layoutCategories(size, minY, maxY, ticks, &l.chart.options, pal)
 	pos, plotSize := l.chrome.plotRect(size)
 	l.chrome.layoutLegend(pos, plotSize, &l.chart.options, l.names(), l.colors(pal), pal.foreground)
+	l.layoutOverlays(pal)
 
 	l.overlay.Move(fyne.NewPos(0, 0))
 	l.overlay.Resize(size)
@@ -151,7 +154,7 @@ func (l *lineChartRenderer) MinSize() fyne.Size {
 }
 
 func (l *lineChartRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{l.chrome.box, l.overlay}
+	return []fyne.CanvasObject{l.chrome.box, l.lines.box, l.overlay}
 }
 
 func (l *lineChartRenderer) Overlay() *fyne.Container {
@@ -163,10 +166,11 @@ func (l *lineChartRenderer) Refresh() {
 		return
 	}
 	pal := l.palette()
-	minY, maxY, ticks := axisFor(l.chart.series, 4)
+	minY, maxY, ticks := axisFor(l.chart.drawSeries(), 4)
 	l.chrome.layoutCategories(l.size, minY, maxY, ticks, &l.chart.options, pal)
 	pos, plotSize := l.chrome.plotRect(l.size)
 	l.chrome.layoutLegend(pos, plotSize, &l.chart.options, l.names(), l.colors(pal), pal.foreground)
+	l.layoutOverlays(pal)
 
 	l.image.Refresh()
 	l.chrome.Refresh()
@@ -190,8 +194,9 @@ func (l *lineChartRenderer) scheme(pal palette) Scheme {
 // colors returns the color of each series.
 func (l *lineChartRenderer) colors(pal palette) []color.Color {
 	scheme := l.scheme(pal)
-	colors := make([]color.Color, len(l.chart.series))
-	for i, series := range l.chart.series {
+	all := l.chart.drawSeries()
+	colors := make([]color.Color, len(all))
+	for i, series := range all {
 		colors[i] = scheme.ColorAt(i)
 		if series.Color != nil {
 			colors[i] = series.Color
@@ -205,18 +210,52 @@ func (l *lineChartRenderer) colors(pal palette) []color.Color {
 
 // names returns the name of each series.
 func (l *lineChartRenderer) names() []string {
-	names := make([]string, len(l.chart.series))
-	for i, series := range l.chart.series {
+	all := l.chart.drawSeries()
+	names := make([]string, len(all))
+	for i, series := range all {
 		names[i] = series.Name
 	}
 	return names
+}
+
+// layoutOverlays places the overlay lines above the chart data.
+func (l *lineChartRenderer) layoutOverlays(pal palette) {
+	pos, plotSize := l.chrome.plotRect(l.size)
+	all := l.chart.drawSeries()
+	minX, maxX := xRange(all)
+	minY, maxY, _ := axisFor(all, 4)
+	spanX, spanY := maxX-minX, maxY-minY
+	if spanX == 0 {
+		spanX = 1
+	}
+	if spanY == 0 {
+		spanY = 1
+	}
+
+	pad := float64(l.chart.options.lineWidth)/2 + 1
+	mapper := func(sample Sample) fyne.Position {
+		return fyne.NewPos(
+			pos.X+float32(pad+(sample.X-minX)/spanX*(float64(plotSize.Width)-2*pad)),
+			pos.Y+plotSize.Height*float32((maxY-sample.Y)/spanY),
+		)
+	}
+
+	colors := l.colors(pal)
+	l.lines.box.Resize(l.size)
+	if len(l.chart.overlays) == 0 {
+		l.lines.box.Hide()
+	} else {
+		l.lines.box.Show()
+	}
+	l.lines.layout(l.chart.overlays, colors[len(l.chart.series):], l.chart.options.lineWidth, mapper)
 }
 
 func (l *lineChartRenderer) raster(w, h int) image.Image {
 	l.chart.locker.Lock()
 	defer l.chart.locker.Unlock()
 
-	if len(l.chart.series) == 0 {
+	all := l.chart.drawSeries()
+	if len(all) == 0 {
 		return image.NewAlpha(image.Rect(0, 0, w, h))
 	}
 	if w <= 1 || h <= 1 {
@@ -225,8 +264,8 @@ func (l *lineChartRenderer) raster(w, h int) image.Image {
 
 	pal := l.palette()
 	colors := l.colors(pal)
-	minY, maxY, _ := axisFor(l.chart.series, 4)
-	minX, maxX := xRange(l.chart.series)
+	minY, maxY, _ := axisFor(l.chart.drawSeries(), 4)
+	minX, maxX := xRange(l.chart.drawSeries())
 	spanY, spanX := maxY-minY, maxX-minX
 	if spanY == 0 {
 		spanY = 1

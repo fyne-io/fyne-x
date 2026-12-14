@@ -45,6 +45,7 @@ type Chart struct {
 	kind     Type
 	options  options
 	series   []Series
+	overlays []Series
 	slices   []Slice
 	bins     []bin
 	version  int
@@ -66,6 +67,9 @@ func NewChart(kind Type, opts ...Option) *Chart {
 	for _, option := range opts {
 		option(&chart.options)
 	}
+
+	chart.overlays = append([]Series(nil), chart.options.overlays...)
+	chart.options.overlays = nil
 
 	chart.hover = chart.options.hover
 	if chart.options.tooltip {
@@ -182,6 +186,57 @@ func (plot *Chart) SetBins(edges, counts []float64) {
 	plot.Refresh()
 }
 
+// SetOverlay replaces the overlay series of the chart. The overlays are drawn
+// as lines on the same axes as the main data, and they are included in the value
+// range. Use it to add a mean line or a fitted curve to a bar or histogram
+// chart. It is not available for a pie chart.
+func (plot *Chart) SetOverlay(series ...Series) {
+	if plot.kind == Pie {
+		fyne.LogError("charts: SetOverlay is not available for a pie chart", nil)
+		return
+	}
+
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.overlays = append([]Series(nil), series...)
+	plot.version++
+	plot.Refresh()
+}
+
+// AddOverlay appends one overlay series to the chart.
+func (plot *Chart) AddOverlay(series Series) {
+	if plot.kind == Pie {
+		fyne.LogError("charts: AddOverlay is not available for a pie chart", nil)
+		return
+	}
+
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.overlays = append(plot.overlays, series)
+	plot.version++
+	plot.Refresh()
+}
+
+// Overlays returns a copy of the overlay series of the chart.
+func (plot *Chart) Overlays() []Series {
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	return append([]Series(nil), plot.overlays...)
+}
+
+// drawSeries returns the main series followed by the overlays, so the range and
+// the legend include both.
+func (plot *Chart) drawSeries() []Series {
+	if len(plot.overlays) == 0 {
+		return plot.series
+	}
+
+	series := make([]Series, 0, len(plot.series)+len(plot.overlays))
+	series = append(series, plot.series...)
+	series = append(series, plot.overlays...)
+	return series
+}
+
 // Series returns a copy of the data series of the chart.
 func (plot *Chart) Series() []Series {
 	plot.locker.Lock()
@@ -201,6 +256,7 @@ func (plot *Chart) Clear() {
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
 	plot.series = nil
+	plot.overlays = nil
 	plot.slices = nil
 	plot.bins = nil
 	plot.version++

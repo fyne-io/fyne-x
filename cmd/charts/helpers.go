@@ -105,3 +105,67 @@ func eventsPerYear(count int, peakMonth float64) []float64 {
 
 var months = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun",
 	"Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+
+// monthEdges returns the day edges of the twelve months.
+func monthEdges() []float64 {
+	edges := make([]float64, 13)
+	for i := range edges {
+		edges[i] = float64(i) * 30
+	}
+	return edges
+}
+
+// monthCounts counts the values in the twelve months.
+func monthCounts(values []float64) []float64 {
+	counts := make([]float64, 12)
+	for _, value := range values {
+		index := int(value / 30)
+		if index < 0 {
+			index = 0
+		}
+		if index >= len(counts) {
+			index = len(counts) - 1
+		}
+		counts[index]++
+	}
+	return counts
+}
+
+// meanStd returns the mean and the standard deviation of the values.
+func meanStd(values []float64) (mean, std float64) {
+	if len(values) == 0 {
+		return 0, 0
+	}
+	for _, value := range values {
+		mean += value
+	}
+	mean /= float64(len(values))
+	for _, value := range values {
+		std += (value - mean) * (value - mean)
+	}
+	std = math.Sqrt(std / float64(len(values)))
+	return mean, std
+}
+
+// gaussianSamples returns a gaussian curve of the given peak, sampled between
+// from and to.
+func gaussianSamples(mean, std, peak, from, to float64, count int) []charts.Sample {
+	samples := make([]charts.Sample, count)
+	for i := range samples {
+		x := from + (to-from)*float64(i)/float64(count-1)
+		z := (x - mean) / std
+		samples[i] = charts.Sample{X: x, Y: peak * math.Exp(-z*z/2)}
+	}
+	return samples
+}
+
+// maxValue returns the maximum of the values.
+func maxValue(values []float64) float64 {
+	max := 0.0
+	for _, value := range values {
+		if value > max {
+			max = value
+		}
+	}
+	return max
+}

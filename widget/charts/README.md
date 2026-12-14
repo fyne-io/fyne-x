@@ -57,6 +57,31 @@ names...).
 
 ![Histogram](img/histogram.png)
 
+## Overlays
+
+An overlay is a line drawn on the same axes as the main data, for example a mean
+line or a fitted curve:
+
+```go
+chart.SetOverlay(
+	charts.Series{
+		Name:   "Mean",
+		Dashed: true,
+		Samples: []charts.Sample{{X: mean, Y: 0}, {X: mean, Y: maxCount}},
+	},
+	charts.Series{Name: "Fit", Samples: fitSamples},
+)
+```
+
+The overlays are included in the Y range and in the legend. On a histogram the X
+of the overlay is a value, so a vertical mean line or a curve over the bins line
+up with the bars. On a bar chart the X is interpolated between the categories.
+Overlays are available on line, bar, scatter and histogram charts. They are
+drawn as line segments, so keep them sparse: a mean line, or a curve sampled at a
+few dozen points.
+
+![Histogram with a mean line and a fitted curve](img/overlay.png)
+
 ## Pie chart
 
 ```go
@@ -105,6 +130,7 @@ chart.SetSeries(
 | `WithScheme` | theme | Colors of the series and of the slices |
 | `WithLineColor` | theme | Color of the first line |
 | `WithSliceLabels` | false | Name and percentage around a pie chart |
+| `WithOverlay` | none | Series drawn as lines on the same axes |
 | `WithTooltip` | false | Tooltip with the value under the pointer |
 | `WithTooltipFormatter` | default | Custom text for the tooltip |
 | `WithHover` | none | Callback called with the data under the pointer |
@@ -116,6 +142,7 @@ chart.SetSeries(series...)   // line, bar, scatter
 chart.SetSlices(slices...)   // pie
 chart.SetValues(values)      // histogram
 chart.SetBins(edges, counts) // histogram, already counted
+chart.SetOverlay(overlays...) // line, bar, scatter, histogram
 
 chart.SetGrid(false)
 chart.SetLabels(false)

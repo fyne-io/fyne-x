@@ -22,6 +22,7 @@ type scatterRenderer struct {
 	chart   *Chart
 	image   *canvas.Raster
 	chrome  *chartChrome
+	lines   *overlayLines
 	overlay *fyne.Container
 	cache   rasterCache
 	size    fyne.Size
@@ -30,6 +31,7 @@ type scatterRenderer struct {
 func newScatterRenderer(c *Chart) *scatterRenderer {
 	s := &scatterRenderer{
 		chart:   c,
+		lines:   newOverlayLines(),
 		overlay: container.NewWithoutLayout(),
 	}
 	s.image = canvas.NewRaster(s.raster)
@@ -53,7 +55,7 @@ func (s *scatterRenderer) MinSize() fyne.Size {
 }
 
 func (s *scatterRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{s.chrome.box, s.overlay}
+	return []fyne.CanvasObject{s.chrome.box, s.lines.box, s.overlay}
 }
 
 func (s *scatterRenderer) Overlay() *fyne.Container {
@@ -73,9 +75,10 @@ func (s *scatterRenderer) AtIndex(dataline, index int) *DataInfo {
 	}
 
 	pos, size := s.chrome.plotRect(s.size)
-	rawMinX, rawMaxX := xRange(s.chart.series)
+	all := s.chart.drawSeries()
+	rawMinX, rawMaxX := xRange(all)
 	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
-	rawMinY, rawMaxY := yRange(s.chart.series, false)
+	rawMinY, rawMaxY := yRange(all, false)
 	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
 	sample := samples[index]
 
@@ -101,9 +104,10 @@ func (s *scatterRenderer) AtPointer(event fyne.PointEvent) []DataInfo {
 		return nil
 	}
 
-	rawMinX, rawMaxX := xRange(s.chart.series)
+	all := s.chart.drawSeries()
+	rawMinX, rawMaxX := xRange(all)
 	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
-	rawMinY, rawMaxY := yRange(s.chart.series, false)
+	rawMinY, rawMaxY := yRange(all, false)
 	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
 
 	best := DataInfo{}
@@ -174,8 +178,9 @@ func (s *scatterRenderer) Refresh() {
 func (s *scatterRenderer) layoutSize(size fyne.Size) {
 	pal := s.palette()
 
-	minX, maxX := xRange(s.chart.series)
-	minY, maxY := yRange(s.chart.series, false)
+	all := s.chart.drawSeries()
+	minX, maxX := xRange(all)
+	minY, maxY := yRange(all, false)
 	minX, maxX, xTicks := axisRange(minX, maxX, 4)
 	minY, maxY, yTicks := axisRange(minY, maxY, 4)
 
@@ -183,6 +188,7 @@ func (s *scatterRenderer) layoutSize(size fyne.Size) {
 
 	pos, plotSize := s.chrome.plotRect(size)
 	s.chrome.layoutLegend(pos, plotSize, &s.chart.options, s.names(), s.colors(pal), pal.foreground)
+	s.layoutOverlays(pal)
 
 	s.overlay.Move(fyne.NewPos(0, 0))
 	s.overlay.Resize(size)
@@ -197,8 +203,9 @@ func (s *scatterRenderer) scheme(pal palette) Scheme {
 }
 
 func (s *scatterRenderer) names() []string {
-	names := make([]string, len(s.chart.series))
-	for i, series := range s.chart.series {
+	all := s.chart.drawSeries()
+	names := make([]string, len(all))
+	for i, series := range all {
 		names[i] = series.Name
 	}
 	return names
@@ -206,8 +213,9 @@ func (s *scatterRenderer) names() []string {
 
 func (s *scatterRenderer) colors(pal palette) []color.Color {
 	scheme := s.scheme(pal)
-	colors := make([]color.Color, len(s.chart.series))
-	for i, series := range s.chart.series {
+	all := s.chart.drawSeries()
+	colors := make([]color.Color, len(all))
+	for i, series := range all {
 		colors[i] = scheme.ColorAt(i)
 		if series.Color != nil {
 			colors[i] = series.Color
@@ -225,20 +233,44 @@ func (s *scatterRenderer) palette() palette {
 	return newPalette(theme, variant)
 }
 
+// layoutOverlays places the overlay lines above the chart data.
+func (s *scatterRenderer) layoutOverlays(pal palette) {
+	pos, size := s.chrome.plotRect(s.size)
+	all := s.chart.drawSeries()
+	rawMinX, rawMaxX := xRange(all)
+	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
+	rawMinY, rawMaxY := yRange(all, false)
+	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+
+	mapper := func(sample Sample) fyne.Position {
+		return s.dataPosition(sample, pos, size, minX, maxX, minY, maxY)
+	}
+
+	colors := s.colors(pal)
+	s.lines.box.Resize(s.size)
+	if len(s.chart.overlays) == 0 {
+		s.lines.box.Hide()
+	} else {
+		s.lines.box.Show()
+	}
+	s.lines.layout(s.chart.overlays, colors[len(s.chart.series):], s.chart.options.lineWidth, mapper)
+}
+
 func (s *scatterRenderer) raster(w, h int) image.Image {
 	s.chart.locker.Lock()
 	defer s.chart.locker.Unlock()
 
-	if len(s.chart.series) == 0 || w <= 1 || h <= 1 {
+	all := s.chart.drawSeries()
+	if len(all) == 0 || w <= 1 || h <= 1 {
 		return image.NewAlpha(image.Rect(0, 0, 1, 1))
 	}
 
 	pal := s.palette()
 	colors := s.colors(pal)
 
-	rawMinX, rawMaxX := xRange(s.chart.series)
+	rawMinX, rawMaxX := xRange(all)
 	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
-	rawMinY, rawMaxY := yRange(s.chart.series, false)
+	rawMinY, rawMaxY := yRange(all, false)
 	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
 	spanX, spanY := maxX-minX, maxY-minY
 	if spanX == 0 {

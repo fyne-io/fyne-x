@@ -17,6 +17,7 @@ func stateSection() fyne.CanvasObject {
 - several series for line, bar and scatter
 - pie slices with names and a legend
 - tooltips and hover on the 2D and 3D charts
+- overlays (mean line, fitted curve) on the cartesian charts
 
 ## Missing
 

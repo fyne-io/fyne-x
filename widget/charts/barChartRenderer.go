@@ -23,6 +23,7 @@ type barChartRenderer struct {
 	bars    []*canvas.Rectangle
 	meta    []DataInfo
 	barsBox *fyne.Container
+	lines   *overlayLines
 	overlay *fyne.Container
 	size    fyne.Size
 }
@@ -34,6 +35,7 @@ func newBarChartRenderer(p *Chart) *barChartRenderer {
 		overlay: container.NewWithoutLayout(),
 	}
 	b.chrome = newChrome(nil)
+	b.lines = newOverlayLines()
 	return b
 }
 
@@ -147,7 +149,7 @@ func (b *barChartRenderer) MinSize() fyne.Size {
 }
 
 func (b *barChartRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{b.chrome.box, b.barsBox, b.overlay}
+	return []fyne.CanvasObject{b.chrome.box, b.barsBox, b.lines.box, b.overlay}
 }
 
 func (b *barChartRenderer) Overlay() *fyne.Container {
@@ -169,19 +171,20 @@ func (b *barChartRenderer) layoutSize(size fyne.Size) {
 	series := b.data()
 	categories := b.categories(series)
 
-	minY, maxY, ticks := axisFor(series, 4)
+	minY, maxY, ticks := axisFor(b.allData(), 4)
 	options := b.chart.options
 	options.xLabels = b.labels(series, categories)
 	b.chrome.layoutCategories(size, minY, maxY, ticks, &options, pal)
 
 	pos, plotSize := b.chrome.plotRect(size)
-	b.chrome.layoutLegend(pos, plotSize, &options, b.names(), b.colors(pal), pal.foreground)
+	b.chrome.layoutLegend(pos, plotSize, &options, b.legendNames(), b.legendColors(pal), pal.foreground)
 
 	b.overlay.Move(fyne.NewPos(0, 0))
 	b.overlay.Resize(size)
 
 	if len(categories) == 0 {
 		b.hideFrom(0)
+		b.lines.box.Hide()
 		return
 	}
 
@@ -250,6 +253,7 @@ func (b *barChartRenderer) layoutSize(size fyne.Size) {
 		}
 	}
 	b.hideFrom(index)
+	b.layoutOverlays(pal)
 }
 
 // barAt returns the bar at the given index, creating it if needed.
@@ -280,7 +284,7 @@ func (b *barChartRenderer) scheme(pal palette) Scheme {
 // colors returns the color of each series.
 func (b *barChartRenderer) colors(pal palette) []color.Color {
 	scheme := b.scheme(pal)
-	series := b.data()
+	series := b.allData()
 	colors := make([]color.Color, len(series))
 	for i, s := range series {
 		colors[i] = scheme.ColorAt(i)
@@ -294,16 +298,119 @@ func (b *barChartRenderer) colors(pal palette) []color.Color {
 	return colors
 }
 
-// names returns the name of each series.
-func (b *barChartRenderer) names() []string {
-	if b.chart.kind == Histogram {
-		return nil
+// allData returns the series to draw followed by the overlays.
+func (b *barChartRenderer) allData() []Series {
+	series := b.data()
+	if len(b.chart.overlays) == 0 {
+		return series
 	}
-	names := make([]string, len(b.chart.series))
-	for i, series := range b.chart.series {
-		names[i] = series.Name
+
+	all := make([]Series, 0, len(series)+len(b.chart.overlays))
+	all = append(all, series...)
+	all = append(all, b.chart.overlays...)
+	return all
+}
+
+// legendNames returns the names to show in the legend. A histogram has no name
+// for its bars, only the overlays have one.
+func (b *barChartRenderer) legendNames() []string {
+	if b.chart.kind == Histogram {
+		names := make([]string, len(b.chart.overlays))
+		for i, series := range b.chart.overlays {
+			names[i] = series.Name
+		}
+		return names
+	}
+
+	names := make([]string, 0, len(b.chart.series)+len(b.chart.overlays))
+	for _, series := range b.chart.series {
+		names = append(names, series.Name)
+	}
+	for _, series := range b.chart.overlays {
+		names = append(names, series.Name)
 	}
 	return names
+}
+
+// legendColors returns the colors that match legendNames.
+func (b *barChartRenderer) legendColors(pal palette) []color.Color {
+	colors := b.colors(pal)
+	if b.chart.kind == Histogram {
+		return colors[len(b.data()):]
+	}
+	return colors
+}
+
+// layoutOverlays places the overlay lines above the bars.
+func (b *barChartRenderer) layoutOverlays(pal palette) {
+	pos, plotSize := b.chrome.plotRect(b.size)
+	minY, maxY, _ := axisFor(b.allData(), 4)
+	spanY := maxY - minY
+	if spanY == 0 {
+		spanY = 1
+	}
+
+	mapper := func(sample Sample) fyne.Position {
+		x := b.overlayX(sample.X, pos, plotSize)
+		y := pos.Y + plotSize.Height*float32((maxY-sample.Y)/spanY)
+		return fyne.NewPos(x, y)
+	}
+
+	colors := b.colors(pal)
+	b.lines.box.Resize(b.size)
+	if len(b.chart.overlays) == 0 {
+		b.lines.box.Hide()
+	} else {
+		b.lines.box.Show()
+	}
+	b.lines.layout(b.chart.overlays, colors[len(b.data()):], b.chart.options.lineWidth, mapper)
+}
+
+// overlayX maps a value to the screen X of the plot area. A histogram uses its
+// bin edges as a continuous axis, a bar chart interpolates between categories.
+func (b *barChartRenderer) overlayX(value float64, pos fyne.Position, plotSize fyne.Size) float32 {
+	if b.chart.kind == Histogram {
+		if len(b.chart.bins) == 0 {
+			return pos.X
+		}
+		min, max := b.chart.bins[0].from, b.chart.bins[len(b.chart.bins)-1].to
+		if max == min {
+			max = min + 1
+		}
+		return pos.X + plotSize.Width*float32((value-min)/(max-min))
+	}
+
+	categories := b.categories(b.data())
+	if len(categories) == 0 {
+		return pos.X
+	}
+
+	innerPad := float32(8)
+	slot := (plotSize.Width - 2*innerPad) / float32(len(categories))
+	center := func(index int) float32 {
+		return pos.X + innerPad + (float32(index)+0.5)*slot
+	}
+
+	if value <= categories[0] {
+		return center(0)
+	}
+	last := len(categories) - 1
+	if value >= categories[last] {
+		return center(last)
+	}
+
+	for i := 0; i < last; i++ {
+		if value < categories[i] || value > categories[i+1] {
+			continue
+		}
+		span := categories[i+1] - categories[i]
+		if span == 0 {
+			return center(i)
+		}
+		fraction := float32((value - categories[i]) / span)
+		return center(i) + fraction*(center(i+1)-center(i))
+	}
+	return center(last)
 }
 
 func (b *barChartRenderer) palette() palette {

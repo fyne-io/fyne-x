@@ -15,6 +15,9 @@ type Series struct {
 	Samples []Sample
 	Color   color.Color
 	Fill    bool
+	// Dashed draws an overlay as a dashed line. It is ignored for the main
+	// series.
+	Dashed bool
 }
 
 // Slice is one part of a pie chart.

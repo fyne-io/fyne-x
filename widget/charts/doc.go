@@ -14,6 +14,14 @@
 //		charts.Series{Name: "Memory", Samples: memorySamples},
 //	)
 //
+// SetOverlay adds series drawn as lines on the same axes, for example a mean
+// line or a fitted curve over a histogram:
+//
+//	chart.SetOverlay(charts.Series{
+//		Name: "Mean",
+//		Samples: []charts.Sample{{X: mean, Y: 0}, {X: mean, Y: maxCount}},
+//	})
+//
 // See the README of the package for a screenshot of each chart type and the
 // options table.
 package charts

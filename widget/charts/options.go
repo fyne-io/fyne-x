@@ -21,6 +21,7 @@ type options struct {
 	yFormat      func(float64) string
 	bins         int
 	sliceLabels  bool
+	overlays     []Series
 	hover        func(HoverInfo)
 	tooltip      bool
 	tooltipText  func(HoverInfo) string
@@ -99,6 +100,14 @@ func WithBarWidth(width float32) Option {
 // WithYFormat sets the function used to format the value labels.
 func WithYFormat(format func(float64) string) Option {
 	return func(o *options) { o.yFormat = format }
+}
+
+// WithOverlay sets the overlay series of the chart. The overlays are drawn as
+// lines on the same axes as the main data, and they are included in the value
+// range. Use it to add a mean line or a fitted curve to a bar or histogram
+// chart.
+func WithOverlay(series ...Series) Option {
+	return func(o *options) { o.overlays = series }
 }
 
 // WithSliceLabels shows the name and the percentage of each slice of a pie
