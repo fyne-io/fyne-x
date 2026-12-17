@@ -33,7 +33,10 @@ var iconsNotInAdwaita = map[fyne.ThemeIconName]string{
 
 // colorsNotInAdwaita lists the colors that can not be computed from the Adwaita
 // stylesheet. Fyne falls back to its own colors for them.
-var colorsNotInAdwaita = map[fyne.ThemeColorName]string{}
+var colorsNotInAdwaita = map[fyne.ThemeColorName]string{
+	// Adwaita only draws a scrollbar thumb, without a track behind it.
+	theme.ColorNameScrollBarBackground: "no track in Adwaita",
+}
 
 func TestAdwaitaColorsCoverage(t *testing.T) {
 	values := fyneThemeConstants(t, "ColorName")
@@ -204,4 +207,24 @@ func countPaintedPixels(img image.Image) int {
 func rgbaAt(img image.Image, x, y int) color.RGBA {
 	r, g, b, a := img.At(x, y).RGBA()
 	return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: uint8(a >> 8)}
+}
+
+func TestAdwaitaExtraColors(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	adwaita := AdwaitaTheme()
+
+	names := []fyne.ThemeColorName{ColorNameSidebar, ColorNameSidebarSelection, ColorNameCard}
+	for _, variant := range []fyne.ThemeVariant{theme.VariantLight, theme.VariantDark} {
+		for _, name := range names {
+			if _, _, _, alpha := adwaita.Color(name, variant).RGBA(); alpha == 0 {
+				t.Errorf("%v color %q is fully transparent", variant, name)
+			}
+		}
+
+		if _, _, _, alpha := adwaita.Color(theme.ColorNameScrollBarBackground, variant).RGBA(); alpha != 0 {
+			t.Errorf("%v scrollbar background is not transparent", variant)
+		}
+	}
 }

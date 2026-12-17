@@ -11,6 +11,18 @@ import (
 
 var _ fyne.Theme = (*Adwaita)(nil)
 
+// Fyne has no theme color name for the Adwaita surfaces that are specific to a
+// sidebar or a card. Widgets can use these names; themes that do not define
+// them return a transparent color, so a fallback should be used in that case.
+const (
+	// ColorNameSidebar is the background color of a sidebar.
+	ColorNameSidebar fyne.ThemeColorName = "sidebar"
+	// ColorNameSidebarSelection is the background color of a selected sidebar row.
+	ColorNameSidebarSelection fyne.ThemeColorName = "sidebarSelection"
+	// ColorNameCard is the background color of a card.
+	ColorNameCard fyne.ThemeColorName = "card"
+)
+
 // Adwaita is a theme that follows the Adwaita theme. It provides a light and dark theme + icons.
 // See: https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/named-colors.html
 type Adwaita struct{}
@@ -22,6 +34,12 @@ func AdwaitaTheme() fyne.Theme {
 
 // Color returns the named color for the current theme.
 func (a *Adwaita) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+
+	// Adwaita draws scrollbars without a track, only the thumb is visible.
+	if name == theme.ColorNameScrollBarBackground {
+		return color.Transparent
+	}
+
 	switch variant {
 	case theme.VariantLight:
 		if c, ok := adwaitaLightScheme[name]; ok {
