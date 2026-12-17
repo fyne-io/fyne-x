@@ -41,8 +41,18 @@ func main() {
 		"Dark":   &dark,
 	}
 
+	infinite := widget.NewProgressBarInfinite()
+	// Fyne does not update the colors of a running infinite progress bar when
+	// the theme changes, so stop it, refresh it and start it again.
+	restartInfinite := func() {
+		infinite.Stop()
+		infinite.Refresh()
+		infinite.Start()
+	}
+
 	variant := widget.NewRadioGroup([]string{"System", "Light", "Dark"}, func(value string) {
 		a.Settings().SetTheme(variantTheme{Theme: adwaitatheme.AdwaitaTheme(), variant: variants[value]})
+		restartInfinite()
 	})
 	variant.Horizontal = true
 	variant.SetSelected("System")
@@ -53,16 +63,16 @@ func main() {
 		widget.NewSeparator(),
 	)
 
-	w.SetContent(container.NewBorder(header, nil, nil, nil, container.NewVScroll(kitchenSink(w))))
+	w.SetContent(container.NewBorder(header, nil, nil, nil, container.NewVScroll(kitchenSink(w, infinite))))
 	w.ShowAndRun()
 }
 
 // kitchenSink builds a page with the main Fyne widgets to see the theme.
-func kitchenSink(w fyne.Window) fyne.CanvasObject {
+func kitchenSink(w fyne.Window, infinite *widget.ProgressBarInfinite) fyne.CanvasObject {
 	return container.NewVBox(
 		buttonsSection(w),
 		inputsSection(),
-		selectionSection(),
+		selectionSection(infinite),
 		iconsSection(),
 		collectionsSection(),
 		contentSection(),
@@ -128,7 +138,7 @@ func inputsSection() fyne.CanvasObject {
 		container.NewGridWithColumns(2, selectWidget, selectEntry), multiline)
 }
 
-func selectionSection() fyne.CanvasObject {
+func selectionSection(infinite *widget.ProgressBarInfinite) fyne.CanvasObject {
 	unchecked := widget.NewCheck("Unchecked", nil)
 	checked := widget.NewCheck("Checked", nil)
 	checked.SetChecked(true)
@@ -143,8 +153,6 @@ func selectionSection() fyne.CanvasObject {
 	slider.SetValue(60)
 	progress := widget.NewProgressBar()
 	progress.SetValue(0.6)
-	infinite := widget.NewProgressBarInfinite()
-	infinite.Start()
 
 	return section("Selection",
 		container.NewGridWithColumns(3, unchecked, checked, partial),
