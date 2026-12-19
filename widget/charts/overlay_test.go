@@ -113,7 +113,7 @@ func TestStackedBars(t *testing.T) {
 	if want := mp.valueScreen(7); math.Abs(float64(pos1.Y-want)) > 0.5 {
 		t.Errorf("second stacked bar top = %v, want %v", pos1.Y, want)
 	}
-	if want := mp.valueScreen(4) - mp.valueScreen(7); math.Abs(float64(size1.Height-want)) > 0.5 {
+	if want := mp.valueScreen(4) - mp.valueScreen(7) + barOverlap; math.Abs(float64(size1.Height-want)) > 0.5 {
 		t.Errorf("second stacked bar height = %v, want %v", size1.Height, want)
 	}
 	info1, ok := chart.DataPosition(1, 0)
@@ -130,11 +130,11 @@ func TestStackedBars(t *testing.T) {
 	if !ok {
 		t.Fatal("DataRect failed on the negative stacked bar")
 	}
-	if want := mp.valueScreen(-2); math.Abs(float64(negNextPos.Y-want)) > 0.5 ||
-		math.Abs(float64(negBasePos.Y+negBaseSize.Height-want)) > 0.5 {
-		t.Errorf("negative stack top = %v/%v, want %v", negNextPos.Y, negBasePos.Y+negBaseSize.Height, want)
+	if wantTop, wantBaseEnd := mp.valueScreen(-2)-barOverlap, mp.valueScreen(-2); math.Abs(float64(negNextPos.Y-wantTop)) > 0.5 ||
+		math.Abs(float64(negBasePos.Y+negBaseSize.Height-wantBaseEnd)) > 0.5 {
+		t.Errorf("negative stack top = %v/%v, want %v/%v", negNextPos.Y, negBasePos.Y+negBaseSize.Height, wantTop, wantBaseEnd)
 	}
-	if want := math.Abs(float64(mp.valueScreen(-2) - mp.valueScreen(-7))); math.Abs(float64(negNextSize.Height)-want) > 0.5 {
+	if want := math.Abs(float64(mp.valueScreen(-2)-mp.valueScreen(-7))) + barOverlap; math.Abs(float64(negNextSize.Height)-want) > 0.5 {
 		t.Errorf("negative stacked bar height = %v, want %v", negNextSize.Height, want)
 	}
 	negInfo, ok := chart.DataPosition(3, 0)
@@ -295,7 +295,7 @@ func TestHorizontalDivergingStack(t *testing.T) {
 	if want := mp.valueScreen(-5); math.Abs(float64(negPos.X-want)) > 0.5 {
 		t.Errorf("negative stack left edge = %v, want %v", negPos.X, want)
 	}
-	if want := math.Abs(float64(mp.valueScreen(-2) - mp.valueScreen(-5))); math.Abs(float64(negSize.Width)-want) > 0.5 {
+	if want := math.Abs(float64(mp.valueScreen(-2)-mp.valueScreen(-5))) + barOverlap; math.Abs(float64(negSize.Width)-want) > 0.5 {
 		t.Errorf("negative stack second width = %v, want %v", negSize.Width, want)
 	}
 	negInfo, ok := chart.DataPosition(1, 0)
@@ -309,10 +309,10 @@ func TestHorizontalDivergingStack(t *testing.T) {
 	if !ok {
 		t.Fatal("DataRect failed on the second positive stack segment")
 	}
-	if want := mp.valueScreen(2); math.Abs(float64(posPos.X-want)) > 0.5 {
+	if want := mp.valueScreen(2) - barOverlap; math.Abs(float64(posPos.X-want)) > 0.5 {
 		t.Errorf("positive stack left edge = %v, want %v", posPos.X, want)
 	}
-	if want := math.Abs(float64(mp.valueScreen(3) - mp.valueScreen(2))); math.Abs(float64(posSize.Width)-want) > 0.5 {
+	if want := math.Abs(float64(mp.valueScreen(3)-mp.valueScreen(2))) + barOverlap; math.Abs(float64(posSize.Width)-want) > 0.5 {
 		t.Errorf("positive stack second width = %v, want %v", posSize.Width, want)
 	}
 	posInfo, ok := chart.DataPosition(3, 0)
@@ -457,5 +457,75 @@ func TestLegendPositions(t *testing.T) {
 	if pos != autoPos || plotSize != autoPlot {
 		t.Errorf("automatic legend changed the plot rect: got %v %v, want %v %v",
 			pos, plotSize, autoPos, autoPlot)
+	}
+}
+
+func TestContiguousBarsOverlap(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	size := fyne.NewSize(500, 350)
+	histogram := NewHistogramChart()
+	histogram.SetBins([]float64{0, 1, 2, 3}, []float64{2, 4, 3})
+	histogram.CreateRenderer().Layout(size)
+	prevPos, prevSize, ok := histogram.DataRect(0, 0)
+	if !ok {
+		t.Fatal("DataRect failed on the first histogram bin")
+	}
+	for i := 1; i < 3; i++ {
+		pos, barSize, ok := histogram.DataRect(0, i)
+		if !ok {
+			t.Fatalf("DataRect failed on histogram bin %d", i)
+		}
+		if pos.X >= prevPos.X+prevSize.Width {
+			t.Errorf("histogram bin %d starts at %v, leaving a gap after the previous bin ending at %v",
+				i, pos.X, prevPos.X+prevSize.Width)
+		}
+		if pos.X < prevPos.X+prevSize.Width-barOverlap-0.5 {
+			t.Errorf("histogram bin %d overlaps the previous bin by more than one pixel", i)
+		}
+		prevPos, prevSize = pos, barSize
+	}
+
+	stacked := NewBarChart(WithStacked(true))
+	stacked.SetSeries(
+		Series{Name: "Base", Samples: []Sample{{X: 0, Y: 4}}},
+		Series{Name: "Top", Samples: []Sample{{X: 0, Y: 3}}},
+		Series{Name: "Neg A", Samples: []Sample{{X: 1, Y: -2}}},
+		Series{Name: "Neg B", Samples: []Sample{{X: 1, Y: -3}}},
+	)
+	stacked.CreateRenderer().Layout(size)
+	basePos, _, ok := stacked.DataRect(0, 0)
+	if !ok {
+		t.Fatal("DataRect failed on the base stacked bar")
+	}
+	topPos, topSize, ok := stacked.DataRect(1, 0)
+	if !ok {
+		t.Fatal("DataRect failed on the top stacked bar")
+	}
+	if topPos.Y+topSize.Height <= basePos.Y {
+		t.Errorf("stacked segments leave a gap: base top at %v, upper segment ends at %v",
+			basePos.Y, topPos.Y+topSize.Height)
+	}
+	if topPos.Y+topSize.Height > basePos.Y+barOverlap+0.5 {
+		t.Errorf("stacked segment overlaps the base by too much: ends at %v, base top at %v",
+			topPos.Y+topSize.Height, basePos.Y)
+	}
+
+	negPos, negSize, ok := stacked.DataRect(2, 0)
+	if !ok {
+		t.Fatal("DataRect failed on the negative base stacked bar")
+	}
+	negNextPos, _, ok := stacked.DataRect(3, 0)
+	if !ok {
+		t.Fatal("DataRect failed on the negative upper stacked bar")
+	}
+	if negNextPos.Y >= negPos.Y+negSize.Height {
+		t.Errorf("negative stacked segments leave a gap: base ends at %v, upper starts at %v",
+			negPos.Y+negSize.Height, negNextPos.Y)
+	}
+	if negNextPos.Y < negPos.Y+negSize.Height-barOverlap-0.5 {
+		t.Errorf("negative stacked segment overlaps the base by too much: starts at %v, base ends at %v",
+			negNextPos.Y, negPos.Y+negSize.Height)
 	}
 }

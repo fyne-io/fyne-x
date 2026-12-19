@@ -16,6 +16,9 @@ import (
 const (
 	dashOn  = 6
 	dashOff = 4
+	// barOverlap is the overlap, in logical pixels, between contiguous bars
+	// and stacked bar segments, so anti-aliased edges do not leave a seam.
+	barOverlap = 1
 )
 
 var _ fyne.WidgetRenderer = (*cartesianRenderer)(nil)
@@ -644,7 +647,23 @@ func (r *cartesianRenderer) hideBarsFrom(index int) {
 func (r *cartesianRenderer) layoutBars(mp plotMap, pal palette) {
 	r.records = r.records[:0]
 
-	addBar := func(series, index int, value float64, catStart, catThickness float32, base, next float64) {
+	addBar := func(series, index int, value float64, catStart, catThickness float32, base, next float64, overlapBase bool) {
+		if overlapBase && base != 0 && next != base {
+			length := float64(mp.plotSize.Height)
+			if mp.horizontal {
+				length = float64(mp.plotSize.Width)
+			}
+			if length > 0 {
+				delta := (mp.yMax - mp.yMin) / length
+				switch {
+				case base > 0:
+					base = max(0, base-delta)
+				case base < 0:
+					base = min(0, base+delta)
+				}
+			}
+		}
+
 		var x0, x1, y0, y1 float32
 		if mp.horizontal {
 			v0, v1 := mp.valueScreen(base), mp.valueScreen(next)
@@ -709,11 +728,18 @@ func (r *cartesianRenderer) layoutBars(mp plotMap, pal palette) {
 		})
 	}
 
-	// The histogram bins are drawn first, as contiguous bars.
+	// The histogram bins are drawn first, as contiguous bars. Each bin after
+	// the first overlaps the previous one so anti-aliasing does not leave a
+	// gap between them.
 	if r.chart.kind == Histogram && len(r.chart.bins) > 0 {
 		for i, bin := range r.chart.bins {
 			c0, c1 := mp.categoryScreen(bin.from), mp.categoryScreen(bin.to)
-			addBar(0, i, bin.count, min(c0, c1), absF32(c1-c0), 0, bin.count)
+			start, thickness := min(c0, c1), absF32(c1-c0)
+			if i > 0 {
+				start -= barOverlap
+				thickness += barOverlap
+			}
+			addBar(0, i, bin.count, start, thickness, 0, bin.count, false)
 		}
 	}
 
@@ -740,7 +766,7 @@ func (r *cartesianRenderer) layoutBars(mp plotMap, pal palette) {
 	r.hideBarsFrom(len(r.records))
 }
 
-func (r *cartesianRenderer) layoutCategoricalBars(mp plotMap, refs []barSeriesRef, addBar func(int, int, float64, float32, float32, float64, float64)) {
+func (r *cartesianRenderer) layoutCategoricalBars(mp plotMap, refs []barSeriesRef, addBar func(int, int, float64, float32, float32, float64, float64, bool)) {
 	n := len(mp.categories)
 	if n == 0 {
 		return
@@ -816,12 +842,12 @@ func (r *cartesianRenderer) layoutCategoricalBars(mp plotMap, refs []barSeriesRe
 			} else {
 				barStart = slotStart + (slot-groupWidth)/2 + float32(ref.ordinal)*(perBar+gap)
 			}
-			addBar(ref.effective, sampleIndex, sample.Y, barStart, thickness, base, next)
+			addBar(ref.effective, sampleIndex, sample.Y, barStart, thickness, base, next, stacked)
 		}
 	}
 }
 
-func (r *cartesianRenderer) layoutNumericBars(mp plotMap, refs []barSeriesRef, addBar func(int, int, float64, float32, float32, float64, float64)) {
+func (r *cartesianRenderer) layoutNumericBars(mp plotMap, refs []barSeriesRef, addBar func(int, int, float64, float32, float32, float64, float64, bool)) {
 	options := &r.chart.options
 	seen := map[float64]bool{}
 	var xs []float64
@@ -907,7 +933,7 @@ func (r *cartesianRenderer) layoutNumericBars(mp plotMap, refs []barSeriesRef, a
 				total := perBar*float32(count) + gap*float32(count-1)
 				barStart = center - total/2 + float32(ref.ordinal)*(perBar+gap)
 			}
-			addBar(ref.effective, sampleIndex, sample.Y, barStart, thickness, base, next)
+			addBar(ref.effective, sampleIndex, sample.Y, barStart, thickness, base, next, stacked)
 		}
 	}
 }
