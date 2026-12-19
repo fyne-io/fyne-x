@@ -228,3 +228,74 @@ func TestAdwaitaExtraColors(t *testing.T) {
 		}
 	}
 }
+
+func TestAccentColorIgnoredByDefault(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	red := color.NRGBA{R: 0xe6, G: 0x2d, B: 0x42, A: 0xff}
+	setAccentColor(red, false)
+	defer setAccentColor(nil, false)
+
+	adwaita := AdwaitaTheme()
+	for _, variant := range []fyne.ThemeVariant{theme.VariantLight, theme.VariantDark} {
+		if c := adwaita.Color(theme.ColorNamePrimary, variant); c == red {
+			t.Errorf("default Adwaita theme followed the accent color %v", c)
+		}
+	}
+}
+
+func TestAccentColorOverride(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	adwaita := AdwaitaTheme(WithPortalAccentColor())
+
+	red := color.NRGBA{R: 0xe6, G: 0x2d, B: 0x42, A: 0xff}
+	setAccentColor(red, false)
+	defer setAccentColor(nil, false)
+	for _, variant := range []fyne.ThemeVariant{theme.VariantLight, theme.VariantDark} {
+		if c := adwaita.Color(theme.ColorNamePrimary, variant); c != red {
+			t.Errorf("primary color is %v, want %v", c, red)
+		}
+		// red is dark, the foreground on it must be white
+		white := color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+		if c := adwaita.Color(theme.ColorNameForegroundOnPrimary, variant); c != white {
+			t.Errorf("foreground on primary is %v, want white", c)
+		}
+	}
+}
+
+func TestAccentColorContrast(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	adwaita := AdwaitaTheme(WithPortalAccentColor())
+
+	// a light accent needs a black foreground
+	yellow := color.NRGBA{R: 0xf6, G: 0xd3, B: 0x2d, A: 0xff}
+	setAccentColor(yellow, false)
+	defer setAccentColor(nil, false)
+
+	black := color.NRGBA{A: 0xff}
+	if c := adwaita.Color(theme.ColorNameForegroundOnPrimary, theme.VariantLight); c != black {
+		t.Errorf("foreground on a light accent is %v, want black", c)
+	}
+}
+
+func TestAccentColorSelection(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	adwaita := AdwaitaTheme(WithPortalAccentColor())
+
+	red := color.NRGBA{R: 0xe6, G: 0x2d, B: 0x42, A: 0xff}
+	setAccentColor(red, false)
+	defer setAccentColor(nil, false)
+
+	c := color.NRGBAModel.Convert(adwaita.Color(theme.ColorNameSelection, theme.VariantDark)).(color.NRGBA)
+	want := color.NRGBA{R: 0xe6, G: 0x2d, B: 0x42, A: 0x40}
+	if c != want {
+		t.Errorf("selection color is %v, want %v", c, want)
+	}
+}

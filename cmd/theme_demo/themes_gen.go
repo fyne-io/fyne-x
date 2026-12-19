@@ -3,11 +3,12 @@
 package main
 
 import (
+	"fyne.io/fyne/v2"
 	fynetheme "fyne.io/fyne/v2/theme"
 	xtheme "fyne.io/x/fyne/theme"
 )
 
 var availableThemes = []themeChoice{
 	{Name: "Default", New: fynetheme.DefaultTheme},
-	{Name: "Adwaita", New: xtheme.AdwaitaTheme},
+	{Name: "Adwaita", New: func() fyne.Theme { return xtheme.AdwaitaTheme() }},
 }

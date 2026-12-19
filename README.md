@@ -391,7 +391,7 @@ app.Settings().SetTheme(theme.AdwaitaTheme())
 
 ### Theme demo
 
-The theme demo shows the main Fyne widgets and the theme icons. It can switch between the default theme and Adwaita, and between the system, light and dark variants:
+The theme demo shows the main Fyne widgets and the theme icons. It can switch between the default theme and Adwaita, and between the system, light and dark variants. For Adwaita, a checkbox controls whether the theme follows the desktop accent color through the freedesktop portal:
 
 ```sh
 go run -tags wayland ./cmd/theme_demo

@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+	xfynetheme "fyne.io/x/fyne/theme"
 )
 
 //go:generate go run ./themes_generator.go
@@ -72,17 +73,37 @@ func themeDemoContent(a fyne.App, w fyne.Window) fyne.CanvasObject {
 	variantChoice.SetSelected("System")
 
 	selectedTheme := "Default"
+	usePortalAccent := true
+	var accentCheck *widget.Check
 	applyTheme := func() {
-		factory := themes[selectedTheme]
-		if factory == nil {
-			factory = theme.DefaultTheme
+		var base fyne.Theme
+		if selectedTheme == "Adwaita" && usePortalAccent {
+			base = xfynetheme.AdwaitaTheme(xfynetheme.WithPortalAccentColor())
+		} else {
+			factory := themes[selectedTheme]
+			if factory == nil {
+				factory = theme.DefaultTheme
+			}
+			base = factory()
 		}
-		selected := variantTheme{Theme: factory(), variant: variants[variantChoice.Selected]}
+		selected := variantTheme{Theme: base, variant: variants[variantChoice.Selected]}
 		a.Settings().SetTheme(selected)
 		refreshCanvas(selected)
 		restartInfinite()
+		if accentCheck != nil {
+			if selectedTheme == "Adwaita" {
+				accentCheck.Show()
+			} else {
+				accentCheck.Hide()
+			}
+		}
 	}
 	variantChoice.OnChanged = func(string) { applyTheme() }
+	accentCheck = widget.NewCheck("Use desktop accent color", func(checked bool) {
+		usePortalAccent = checked
+		applyTheme()
+	})
+	accentCheck.SetChecked(true)
 
 	themeList := widget.NewList(
 		func() int { return len(availableThemes) },
@@ -111,6 +132,7 @@ func themeDemoContent(a fyne.App, w fyne.Window) fyne.CanvasObject {
 	header := container.NewVBox(
 		widget.NewLabelWithStyle("Theme demo", fyne.TextAlignCenter, fyne.TextStyle{Bold: true}),
 		container.NewCenter(container.NewHBox(widget.NewLabel("Variant"), variantChoice)),
+		container.NewCenter(accentCheck),
 		widget.NewSeparator(),
 	)
 	split := container.NewHSplit(sidebar, container.NewBorder(header, nil, nil, nil, container.NewVScroll(body)))
