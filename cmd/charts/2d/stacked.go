@@ -13,10 +13,26 @@ func stackedSection() fyne.CanvasObject {
 	devices := barSamples(2.8, 2.4, 3.1, 3.8)
 	services := barSamples(1.5, 2.2, 2.9, 3.4)
 
+	peak := 0
+	peakTotal := 0.0
+	maxSingle := 0.0
+	for i := range cloud {
+		total := cloud[i].Y + devices[i].Y + services[i].Y
+		if total > peakTotal {
+			peak, peakTotal = i, total
+		}
+		for _, value := range []float64{cloud[i].Y, devices[i].Y, services[i].Y} {
+			if value > maxSingle {
+				maxSingle = value
+			}
+		}
+	}
+
 	chart := charts.NewBarChart(
 		charts.WithStacked(true),
 		charts.WithCategories(categories...),
 		charts.WithLegendPosition(charts.LegendRight),
+		charts.WithYRange(0, peakTotal*1.3),
 		charts.WithTooltip(),
 	)
 	chart.SetSeries(
@@ -24,19 +40,19 @@ func stackedSection() fyne.CanvasObject {
 		charts.Series{Name: "Devices", Samples: devices},
 		charts.Series{Name: "Services", Samples: services},
 	)
-
-	peak := 0
-	peakTotal := 0.0
-	for i := range cloud {
-		total := cloud[i].Y + devices[i].Y + services[i].Y
-		if total > peakTotal {
-			peak, peakTotal = i, total
-		}
-	}
 	annotation := newPointAnnotation(chart, 2, peak, "Peak: "+categories[peak])
 
+	// Keep room above the tallest stack for the annotation label.
+	setHeadroom := func(isStacked bool) {
+		if isStacked {
+			chart.SetYRange(0, peakTotal*1.3)
+			return
+		}
+		chart.SetYRange(0, maxSingle*1.3)
+	}
 	stacked := widget.NewCheck("Stacked", func(checked bool) {
 		chart.SetStacked(checked)
+		setHeadroom(checked)
 		annotation.Refresh()
 	})
 	stacked.SetChecked(true)

@@ -207,10 +207,12 @@ func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size
 	// try beside the target bar, which handles a stacked peak touching the top
 	// of the plot where there is no room above the point
 	if ownPos, ownSize, ok := r.a.chart.DataRect(r.a.series, r.a.index); ok {
+		// prefer placing the label below the top of the point so the arrow is
+		// angled instead of running along the top edge of the bar
 		ys := []float32{
+			clampFloat32(point.Y+gap, margin, maxY),
 			clampFloat32(point.Y-textSize.Height/2, margin, maxY),
 			clampFloat32(point.Y-textSize.Height-gap, margin, maxY),
-			clampFloat32(point.Y+gap, margin, maxY),
 		}
 		xs := []float32{
 			ownPos.X - gap - textSize.Width,

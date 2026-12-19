@@ -63,6 +63,10 @@ func TestPointAnnotationAvoidsBars(t *testing.T) {
 				stacked, labelPos, labelSize)
 		}
 
+		if stacked && renderer.shaft.Position1.Y == renderer.shaft.Position2.Y {
+			t.Error("stacked annotation arrow is horizontal along the top of the bar")
+		}
+
 		series := chart.Series()
 		for seriesIndex := range series {
 			for index := range series[seriesIndex].Samples {
