@@ -29,6 +29,14 @@ func overlaySection() fyne.CanvasObject {
 	)
 	chart.SetBins(monthEdges(), counts)
 
+	peakIndex := 0
+	for i, count := range counts {
+		if count > counts[peakIndex] {
+			peakIndex = i
+		}
+	}
+	annotation := newPointAnnotation(chart, 0, peakIndex, "Peak: "+months[peakIndex])
+
 	meanCheck := widget.NewCheck("Mean line", nil)
 	fitCheck := widget.NewCheck("Gaussian fit", nil)
 	meanCheck.SetChecked(true)
@@ -43,6 +51,7 @@ func overlaySection() fyne.CanvasObject {
 			overlays = append(overlays, fitSeries)
 		}
 		chart.SetOverlay(overlays...)
+		annotation.Refresh()
 	}
 	meanCheck.OnChanged = func(bool) { apply() }
 	fitCheck.OnChanged = func(bool) { apply() }
@@ -50,10 +59,11 @@ func overlaySection() fyne.CanvasObject {
 
 	desc := "The same data as the histogram, with two overlays on the same axes. " +
 		"The vertical line is the mean, the curve is a gaussian fit. Toggle them to " +
-		"see each overlay on its own."
+		"see each overlay on its own. The arrow marking the peak is a custom Fyne " +
+		"overlay positioned with Chart.DataPosition."
 	controls := container.NewVBox(
-		chartOptionsControls(chart),
+		chartOptionsControlsFor([]*charts.Chart{chart}, true, annotation.Refresh),
 		container.NewHBox(meanCheck, fitCheck),
 	)
-	return sectionView("Overlays", desc, controls, chart)
+	return sectionView("Overlays", desc, controls, container.NewStack(chart, annotation))
 }

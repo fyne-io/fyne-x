@@ -384,6 +384,20 @@ func (plot *Chart) GetDataAt(pe fyne.PointEvent) []DataInfo {
 	return nil
 }
 
+// DataPosition returns the position in the chart of a data point, or false when
+// the chart is not rendered or the series or index is unknown. The series index
+// is the index in Series() for a line, bar or scatter chart. For a histogram
+// use series 0 and the bin index. For a pie chart the series index is ignored
+// and the index is the slice index.
+func (plot *Chart) DataPosition(series, index int) (fyne.Position, bool) {
+	if p, ok := plot.renderer.(Pointable); ok {
+		if info := p.AtIndex(series, index); info != nil {
+			return info.Position, true
+		}
+	}
+	return fyne.Position{}, false
+}
+
 // Overlay returns the overlay container of the chart.
 func (plot *Chart) Overlay() *fyne.Container {
 	if o, ok := plot.renderer.(Overlayable); ok {

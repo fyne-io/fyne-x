@@ -189,3 +189,48 @@ func TestSeriesLineWidth(t *testing.T) {
 		t.Errorf("default line width = %v, want 2", got)
 	}
 }
+
+func TestDataPosition(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	chart := NewLineChart(WithXRange(0, 100), WithYRange(0, 100))
+	chart.SetSeries(Series{Samples: []Sample{{X: 50, Y: 50}}})
+	if _, ok := chart.DataPosition(0, 0); ok {
+		t.Error("DataPosition succeeded before the chart was rendered")
+	}
+
+	size := fyne.NewSize(400, 300)
+	renderer := chart.CreateRenderer()
+	renderer.Layout(size)
+	pos, ok := chart.DataPosition(0, 0)
+	if !ok {
+		t.Fatal("DataPosition failed for a rendered chart")
+	}
+	line := renderer.(*lineChartRenderer)
+	plotPos, plotSize := line.chrome.plotRect(size)
+	center := fyne.NewPos(plotPos.X+plotSize.Width/2, plotPos.Y+plotSize.Height/2)
+	if math.Abs(float64(pos.X-center.X)) > 1 || math.Abs(float64(pos.Y-center.Y)) > 1 {
+		t.Errorf("DataPosition = %v, want plot center %v", pos, center)
+	}
+	if _, ok := chart.DataPosition(0, 1); ok {
+		t.Error("DataPosition succeeded for an unknown sample")
+	}
+	if _, ok := chart.DataPosition(1, 0); ok {
+		t.Error("DataPosition succeeded for an unknown series")
+	}
+
+	histogram := NewHistogramChart()
+	histogram.SetBins([]float64{0, 1, 2}, []float64{2, 5})
+	histogramRenderer := histogram.CreateRenderer()
+	histogramRenderer.Layout(size)
+	histogramPos, ok := histogram.DataPosition(0, 1)
+	if !ok {
+		t.Fatal("DataPosition failed on a histogram")
+	}
+	bar := histogramRenderer.(*barChartRenderer).bars[1]
+	want := fyne.NewPos(bar.Position().X+bar.Size().Width/2, bar.Position().Y)
+	if math.Abs(float64(histogramPos.X-want.X)) > 0.5 || math.Abs(float64(histogramPos.Y-want.Y)) > 0.5 {
+		t.Errorf("histogram DataPosition = %v, want the top of bar 1 at %v", histogramPos, want)
+	}
+}

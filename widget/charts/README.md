@@ -189,6 +189,13 @@ runtime.
 `chart.GetDataAt(event)` returns the data under the pointer, and
 `chart.Overlay()` returns a container for a custom overlay.
 
+`chart.DataPosition(series, index)` returns the position of a sample in the
+chart, or false when the chart is not rendered or the series or index is
+unknown. Use it to place any Fyne canvas object over a point. For a histogram,
+use series 0 and the bin index. Stack the custom widget over the chart so its
+layout follows the chart size, and refresh it when the chart data or axis options
+change. The Overlays section of the demo draws an arrow with `Chart.DataPosition`.
+
 ## Demo
 
 The demo shows every chart type:

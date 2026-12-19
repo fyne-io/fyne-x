@@ -19,6 +19,7 @@ func stateSection() fyne.CanvasObject {
 - pie slices with names and a legend
 - tooltips and hover on the charts
 - overlays (mean line, fitted curve) on the cartesian charts
+- custom Fyne overlays positioned with DataPosition
 
 ## Missing
 

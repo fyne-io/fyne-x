@@ -33,11 +33,20 @@ func chartOptionsControlsWithoutLegend(list ...*charts.Chart) fyne.CanvasObject 
 	return chartOptionsControlsFor(list, false)
 }
 
-func chartOptionsControlsFor(list []*charts.Chart, showLegend bool) fyne.CanvasObject {
+func chartOptionsControlsFor(list []*charts.Chart, showLegend bool, onChange ...func()) fyne.CanvasObject {
+	changed := func() {
+		for _, update := range onChange {
+			if update != nil {
+				update()
+			}
+		}
+	}
+
 	grid := widget.NewCheck("Grid", func(checked bool) {
 		for _, chart := range list {
 			chart.SetGrid(checked)
 		}
+		changed()
 	})
 	grid.SetChecked(true)
 
@@ -45,6 +54,7 @@ func chartOptionsControlsFor(list []*charts.Chart, showLegend bool) fyne.CanvasO
 		for _, chart := range list {
 			chart.SetLabels(checked)
 		}
+		changed()
 	})
 	labels.SetChecked(true)
 
@@ -52,6 +62,7 @@ func chartOptionsControlsFor(list []*charts.Chart, showLegend bool) fyne.CanvasO
 		for _, chart := range list {
 			chart.SetTooltip(checked)
 		}
+		changed()
 	})
 	tooltip.SetChecked(true)
 
@@ -61,6 +72,7 @@ func chartOptionsControlsFor(list []*charts.Chart, showLegend bool) fyne.CanvasO
 			for _, chart := range list {
 				chart.SetLegend(checked)
 			}
+			changed()
 		})
 		legend.SetChecked(true)
 		box.Add(legend)
