@@ -460,7 +460,7 @@ func TestLegendPositions(t *testing.T) {
 	}
 }
 
-func TestContiguousBarsOverlap(t *testing.T) {
+func TestHistogramGapAndStackedOverlap(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
 
@@ -472,17 +472,14 @@ func TestContiguousBarsOverlap(t *testing.T) {
 	if !ok {
 		t.Fatal("DataRect failed on the first histogram bin")
 	}
+	wantGap := float32(histogramBarGap)
 	for i := 1; i < 3; i++ {
 		pos, barSize, ok := histogram.DataRect(0, i)
 		if !ok {
 			t.Fatalf("DataRect failed on histogram bin %d", i)
 		}
-		if pos.X >= prevPos.X+prevSize.Width {
-			t.Errorf("histogram bin %d starts at %v, leaving a gap after the previous bin ending at %v",
-				i, pos.X, prevPos.X+prevSize.Width)
-		}
-		if pos.X < prevPos.X+prevSize.Width-barOverlap-0.5 {
-			t.Errorf("histogram bin %d overlaps the previous bin by more than one pixel", i)
+		if gap := pos.X - (prevPos.X + prevSize.Width); math.Abs(float64(gap-wantGap)) > 0.01 {
+			t.Errorf("histogram bin %d gap = %v, want %v", i, gap, wantGap)
 		}
 		prevPos, prevSize = pos, barSize
 	}

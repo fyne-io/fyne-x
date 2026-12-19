@@ -16,11 +16,15 @@ import (
 const (
 	dashOn  = 6
 	dashOff = 4
-	// barOverlap is the overlap, in logical pixels, between contiguous bars
-	// and stacked bar segments. Fyne rounds a rectangle position and size
-	// separately, so up to 1.5 pixels can be lost at a shared edge; 3 pixels
-	// keep at least one pixel of real overlap and hide anti-aliased seams.
+	// barOverlap is the overlap, in logical pixels, between stacked bar
+	// segments. Fyne rounds a rectangle position and size separately, so up to
+	// 1.5 pixels can be lost at a shared edge; 3 pixels keep at least one pixel
+	// of real overlap and hide anti-aliased seams.
 	barOverlap = 3
+	// histogramBarGap is the visible gap, in logical pixels, between the bins
+	// of a histogram. It is rounded to a whole number of screen pixels and the
+	// bin edges are snapped to the pixel grid, so every gap has the same width.
+	histogramBarGap = 1
 )
 
 var _ fyne.WidgetRenderer = (*cartesianRenderer)(nil)
@@ -730,18 +734,32 @@ func (r *cartesianRenderer) layoutBars(mp plotMap, pal palette) {
 		})
 	}
 
-	// The histogram bins are drawn first, as contiguous bars. Each bin after
-	// the first overlaps the previous one so anti-aliasing does not leave a
-	// gap between them.
+	// The histogram bins are drawn first, separated by a uniform gap snapped
+	// to the screen pixel grid so it stays even across resizes and scales.
 	if r.chart.kind == Histogram && len(r.chart.bins) > 0 {
+		scale := scaling(r.image)
+		if scale <= 0 {
+			scale = 1
+		}
+		gapPx := int(math.Round(float64(histogramBarGap * scale)))
+		if gapPx < 1 {
+			gapPx = 1
+		}
+		insetStart := float32(gapPx/2) / scale
+		insetEnd := float32(gapPx-gapPx/2) / scale
 		for i, bin := range r.chart.bins {
 			c0, c1 := mp.categoryScreen(bin.from), mp.categoryScreen(bin.to)
-			start, thickness := min(c0, c1), absF32(c1-c0)
-			if i > 0 {
-				start -= barOverlap
-				thickness += barOverlap
+			if c0 > c1 {
+				c0, c1 = c1, c0
 			}
-			addBar(0, i, bin.count, start, thickness, 0, bin.count, false)
+			start := float32(math.Round(float64(c0)*float64(scale))) / scale
+			end := float32(math.Round(float64(c1)*float64(scale))) / scale
+			start += insetStart
+			end -= insetEnd
+			if end-start < 0.01 {
+				continue
+			}
+			addBar(0, i, bin.count, start, end-start, 0, bin.count, false)
 		}
 	}
 
