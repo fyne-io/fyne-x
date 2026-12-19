@@ -23,6 +23,7 @@ func stateSection() fyne.CanvasObject {
 - stacked, diverging and horizontal bars
 - multi-line category labels
 - simulated animated equalizer histogram
+- animated transitions between yearly datasets
 - custom Fyne overlays positioned with DataPosition and DataRect
 
 ## Missing

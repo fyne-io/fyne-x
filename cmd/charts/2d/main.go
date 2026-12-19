@@ -24,6 +24,7 @@ func main() {
 		{"Bars", barsSection()},
 		{"Histogram", histogramSection()},
 		{"Animated", animatedSection()},
+		{"Animated data", transitionSection()},
 		{"Mixed marks", overlaySection()},
 		{"Stacked bars", stackedSection()},
 		{"Pyramid", pyramidSection()},

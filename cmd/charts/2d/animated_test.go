@@ -44,3 +44,31 @@ func BenchmarkEQLevels(b *testing.B) {
 		eqLevels(levels, float64(i)*0.016, 0.016)
 	}
 }
+
+func TestInterpolateValues(t *testing.T) {
+	from := []float64{0, 100}
+	target := []float64{100, 0}
+	out := make([]float64, 2)
+
+	interpolateValues(from, target, out, 0)
+	if out[0] != 0 || out[1] != 100 {
+		t.Errorf("progress 0 gave %v, want %v", out, from)
+	}
+	interpolateValues(from, target, out, 1)
+	if out[0] != 100 || out[1] != 0 {
+		t.Errorf("progress 1 gave %v, want %v", out, target)
+	}
+	interpolateValues(from, target, out, 0.5)
+	if out[0] != 50 || out[1] != 50 {
+		t.Errorf("progress 0.5 gave %v, want midway values", out)
+	}
+
+	if len(transitionYears) != len(transitionValues) {
+		t.Fatalf("transition years = %d, datasets = %d", len(transitionYears), len(transitionValues))
+	}
+	for i, values := range transitionValues {
+		if len(values) != len(months) {
+			t.Errorf("dataset %d has %d months, want %d", i, len(values), len(months))
+		}
+	}
+}
