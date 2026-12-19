@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"fyne.io/fyne/v2"
@@ -7,8 +7,7 @@ import (
 	"fyne.io/x/fyne/widget/charts"
 )
 
-// ScatterSection shows the scatter chart demo.
-func ScatterSection() fyne.CanvasObject {
+func scatterSection() fyne.CanvasObject {
 	chart := charts.NewScatterChart(charts.WithPointRadius(4), charts.WithTooltip())
 	chart.SetSeries(
 		charts.Series{Name: "Adelie", Samples: cluster(120, 181, 3.5, 3700, 280)},

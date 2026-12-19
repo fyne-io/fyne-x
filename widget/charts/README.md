@@ -186,5 +186,5 @@ runtime.
 The demo shows every chart type:
 
 ```sh
-go run ./cmd/charts
+go run ./cmd/charts/2D
 ```

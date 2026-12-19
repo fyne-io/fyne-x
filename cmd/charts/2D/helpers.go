@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"math"

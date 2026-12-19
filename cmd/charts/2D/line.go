@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"fmt"
@@ -11,8 +11,7 @@ import (
 	"fyne.io/x/fyne/widget/charts"
 )
 
-// LineSection shows the line chart demo.
-func LineSection() fyne.CanvasObject {
+func lineSection() fyne.CanvasObject {
 	chart := charts.NewLineChart(charts.WithLineWidth(2), charts.WithFill(true), charts.WithTooltip())
 
 	series := [2][]charts.Sample{}

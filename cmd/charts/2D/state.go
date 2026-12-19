@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"fyne.io/fyne/v2"
@@ -6,8 +6,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// StateSection shows what the chart widgets support and what is missing.
-func StateSection() fyne.CanvasObject {
+func stateSection() fyne.CanvasObject {
 	text := `# Charts state
 
 ## Works

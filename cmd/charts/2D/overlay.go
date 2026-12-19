@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"fyne.io/fyne/v2"
@@ -7,8 +7,7 @@ import (
 	"fyne.io/x/fyne/widget/charts"
 )
 
-// OverlaySection shows the overlay demo.
-func OverlaySection() fyne.CanvasObject {
+func overlaySection() fyne.CanvasObject {
 	values := eventsPerYear(4000, 7)
 	counts := monthCounts(values)
 	mean, std := meanStd(values)

@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"fyne.io/fyne/v2"
@@ -6,8 +6,7 @@ import (
 	"fyne.io/x/fyne/widget/charts"
 )
 
-// HistogramSection shows the histogram demo.
-func HistogramSection() fyne.CanvasObject {
+func histogramSection() fyne.CanvasObject {
 	// events spread over a year, binned per month
 	first := charts.NewHistogramChart(
 		charts.WithBins(12),

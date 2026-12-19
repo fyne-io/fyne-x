@@ -5,7 +5,6 @@ import (
 	"fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
-	demo2d "fyne.io/x/fyne/cmd/charts/2D"
 )
 
 type section struct {
@@ -20,13 +19,13 @@ func main() {
 	w.Resize(fyne.NewSize(1100, 760))
 
 	sections := []section{
-		{"State", demo2d.StateSection()},
-		{"Line", demo2d.LineSection()},
-		{"Bars", demo2d.BarsSection()},
-		{"Histogram", demo2d.HistogramSection()},
-		{"Overlays", demo2d.OverlaySection()},
-		{"Pie", demo2d.PieSection()},
-		{"Scatter", demo2d.ScatterSection()},
+		{"State", stateSection()},
+		{"Line", lineSection()},
+		{"Bars", barsSection()},
+		{"Histogram", histogramSection()},
+		{"Overlays", overlaySection()},
+		{"Pie", pieSection()},
+		{"Scatter", scatterSection()},
 	}
 
 	detail := container.NewStack()

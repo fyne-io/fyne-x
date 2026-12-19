@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"image/color"
@@ -9,8 +9,7 @@ import (
 	"fyne.io/x/fyne/widget/charts"
 )
 
-// PieSection shows the pie chart demo.
-func PieSection() fyne.CanvasObject {
+func pieSection() fyne.CanvasObject {
 	chart := charts.NewPieChart(charts.WithTooltip(), charts.WithSliceLabels(true))
 	chart.SetSlices(
 		charts.Slice{Name: "Chrome", Value: 34},

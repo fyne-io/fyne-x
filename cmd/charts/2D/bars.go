@@ -1,4 +1,4 @@
-package demo2d
+package main
 
 import (
 	"fyne.io/fyne/v2"
@@ -7,8 +7,7 @@ import (
 	"fyne.io/x/fyne/widget/charts"
 )
 
-// BarsSection shows the bar chart demo.
-func BarsSection() fyne.CanvasObject {
+func barsSection() fyne.CanvasObject {
 	chart := charts.NewBarChart(charts.WithLineWidth(2), charts.WithTooltip())
 	chart.SetSeries(
 		charts.Series{Name: "2025", Samples: barSamples(4, -6, 7, 8, 2, -1, 6)},
