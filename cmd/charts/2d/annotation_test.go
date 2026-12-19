@@ -32,3 +32,50 @@ func TestPointAnnotationLayout(t *testing.T) {
 		t.Errorf("annotation dot position = %v, want %v", renderer.dot.Position(), want)
 	}
 }
+
+func TestPointAnnotationAvoidsBars(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	for _, stacked := range []bool{false, true} {
+		chart := charts.NewBarChart(
+			charts.WithCategories("Q1", "Q2", "Q3", "Q4"),
+			charts.WithLegendPosition(charts.LegendRight),
+			charts.WithStacked(stacked),
+		)
+		chart.SetSeries(
+			charts.Series{Name: "Cloud", Samples: []charts.Sample{{X: 0, Y: 4.2}, {X: 1, Y: 5.1}, {X: 2, Y: 5.8}, {X: 3, Y: 6.5}}},
+			charts.Series{Name: "Devices", Samples: []charts.Sample{{X: 0, Y: 2.8}, {X: 1, Y: 2.4}, {X: 2, Y: 3.1}, {X: 3, Y: 3.8}}},
+			charts.Series{Name: "Services", Samples: []charts.Sample{{X: 0, Y: 1.5}, {X: 1, Y: 2.2}, {X: 2, Y: 2.9}, {X: 3, Y: 3.4}}},
+		)
+		annotation := newPointAnnotation(chart, 2, 3, "Peak: Q4 2025")
+		box := container.NewStack(chart, annotation)
+		box.Resize(fyne.NewSize(960, 600))
+
+		renderer := test.WidgetRenderer(annotation).(*pointAnnotationRenderer)
+		if !renderer.text.Visible() {
+			t.Fatalf("stacked=%v: annotation label is hidden", stacked)
+		}
+		labelPos, labelSize := renderer.text.Position(), renderer.text.Size()
+		if labelPos.X < 0 || labelPos.Y < 0 ||
+			labelPos.X+labelSize.Width > 960 || labelPos.Y+labelSize.Height > 600 {
+			t.Errorf("stacked=%v: annotation label at %v size %v is outside the chart",
+				stacked, labelPos, labelSize)
+		}
+
+		series := chart.Series()
+		for seriesIndex := range series {
+			for index := range series[seriesIndex].Samples {
+				barPos, barSize, ok := chart.DataRect(seriesIndex, index)
+				if !ok {
+					continue
+				}
+				if labelPos.X < barPos.X+barSize.Width && labelPos.Y < barPos.Y+barSize.Height &&
+					labelPos.X+labelSize.Width > barPos.X && labelPos.Y+labelSize.Height > barPos.Y {
+					t.Errorf("stacked=%v: annotation label at %v size %v covers bar %d/%d at %v size %v",
+						stacked, labelPos, labelSize, seriesIndex, index, barPos, barSize)
+				}
+			}
+		}
+	}
+}

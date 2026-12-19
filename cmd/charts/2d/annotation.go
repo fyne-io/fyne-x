@@ -72,17 +72,9 @@ func (r *pointAnnotationRenderer) Layout(size fyne.Size) {
 	textSize := r.text.MinSize()
 	r.text.Resize(textSize)
 
-	// Place the label near the point, flipping it when it would leave the chart.
-	gap := float32(20)
-	labelPos := fyne.NewPos(point.X+gap*2, point.Y-textSize.Height-gap)
-	if labelPos.X+textSize.Width > size.Width-4 {
-		labelPos.X = point.X - gap*2 - textSize.Width
-	}
-	if labelPos.Y < 4 {
-		labelPos.Y = point.Y + gap
-	}
-	labelPos.X = clampFloat32(labelPos.X, 4, size.Width-4-textSize.Width)
-	labelPos.Y = clampFloat32(labelPos.Y, 4, size.Height-4-textSize.Height)
+	// Place the label near the point, preferring the space above it and
+	// moving it clear of the bars when the chart uses bar marks.
+	labelPos := r.placeLabel(point, textSize, size)
 	r.text.Move(labelPos)
 	r.text.Show()
 
@@ -119,6 +111,150 @@ func (r *pointAnnotationRenderer) Layout(size fyne.Size) {
 		r.setLine(r.right, point, rightEnd, accent)
 	}
 	r.text.Refresh()
+}
+
+// annotationBar is the rectangle of one drawn bar, used to keep the label
+// clear of the chart data.
+type annotationBar struct {
+	pos  fyne.Position
+	size fyne.Size
+}
+
+func (b annotationBar) overlaps(pos fyne.Position, size fyne.Size, pad float32) bool {
+	return pos.X < b.pos.X+b.size.Width+pad && pos.X+size.Width > b.pos.X-pad &&
+		pos.Y < b.pos.Y+b.size.Height+pad && pos.Y+size.Height > b.pos.Y-pad
+}
+
+// barRects returns the rectangles of the bars of the chart, probing the series
+// index beyond Series() for the histogram bins.
+func (r *pointAnnotationRenderer) barRects() []annotationBar {
+	series := r.a.chart.Series()
+	var bars []annotationBar
+	for seriesIndex := 0; seriesIndex <= len(series); seriesIndex++ {
+		for index := 0; ; index++ {
+			pos, size, ok := r.a.chart.DataRect(seriesIndex, index)
+			if !ok {
+				break
+			}
+			bars = append(bars, annotationBar{pos: pos, size: size})
+		}
+	}
+	return bars
+}
+
+// placeLabel finds a position for the label near the point without covering a
+// bar when possible. It prefers the space above the point, then the sides of
+// the target bar, and only falls back to the space below.
+func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size fyne.Size) fyne.Position {
+	const (
+		margin float32 = 4
+		gap    float32 = 20
+		barPad float32 = 2
+	)
+	bars := r.barRects()
+	maxX := size.Width - margin - textSize.Width
+	if maxX < margin {
+		maxX = margin
+	}
+	maxY := size.Height - margin - textSize.Height
+	if maxY < margin {
+		maxY = margin
+	}
+	valid := func(pos fyne.Position) bool {
+		if pos.X < margin-0.01 || pos.Y < margin-0.01 || pos.X > maxX+0.01 || pos.Y > maxY+0.01 {
+			return false
+		}
+		for _, bar := range bars {
+			if bar.overlaps(pos, textSize, barPad) {
+				return false
+			}
+		}
+		return true
+	}
+	try := func(pos fyne.Position) (fyne.Position, bool) {
+		pos.X = clampFloat32(pos.X, margin, maxX)
+		pos.Y = clampFloat32(pos.Y, margin, maxY)
+		return pos, valid(pos)
+	}
+
+	// try above the point, pushing the label above any bar it would cover
+	baseY := point.Y - textSize.Height - gap
+	for _, x := range []float32{
+		clampFloat32(point.X-textSize.Width/2, margin, maxX),
+		clampFloat32(point.X+gap, margin, maxX),
+		clampFloat32(point.X-gap-textSize.Width, margin, maxX),
+	} {
+		pos := fyne.NewPos(x, baseY)
+		for pos.Y >= margin {
+			moved := false
+			for _, bar := range bars {
+				if bar.overlaps(pos, textSize, barPad) {
+					if nextY := bar.pos.Y - textSize.Height - barPad; nextY < pos.Y {
+						pos.Y = nextY
+						moved = true
+					}
+				}
+			}
+			if !moved {
+				if valid(pos) {
+					return pos
+				}
+				break
+			}
+		}
+	}
+
+	// try beside the target bar, which handles a stacked peak touching the top
+	// of the plot where there is no room above the point
+	if ownPos, ownSize, ok := r.a.chart.DataRect(r.a.series, r.a.index); ok {
+		ys := []float32{
+			clampFloat32(point.Y-textSize.Height/2, margin, maxY),
+			clampFloat32(point.Y-textSize.Height-gap, margin, maxY),
+			clampFloat32(point.Y+gap, margin, maxY),
+		}
+		xs := []float32{
+			ownPos.X - gap - textSize.Width,
+			ownPos.X + ownSize.Width + gap,
+		}
+		for _, y := range ys {
+			for _, x := range xs {
+				if pos, ok := try(fyne.NewPos(x, y)); ok {
+					return pos
+				}
+			}
+		}
+	}
+
+	// otherwise try below the point, pushing the label under the bars
+	for _, x := range []float32{
+		clampFloat32(point.X-textSize.Width/2, margin, maxX),
+		clampFloat32(point.X+gap, margin, maxX),
+		clampFloat32(point.X-gap-textSize.Width, margin, maxX),
+	} {
+		pos := fyne.NewPos(x, point.Y+gap)
+		for pos.Y+textSize.Height <= size.Height-margin {
+			moved := false
+			for _, bar := range bars {
+				if bar.overlaps(pos, textSize, barPad) {
+					if nextY := bar.pos.Y + bar.size.Height + barPad; nextY > pos.Y {
+						pos.Y = nextY
+						moved = true
+					}
+				}
+			}
+			if !moved {
+				if valid(pos) {
+					return pos
+				}
+				break
+			}
+		}
+	}
+
+	return fyne.NewPos(
+		clampFloat32(point.X+gap, margin, maxX),
+		clampFloat32(point.Y-textSize.Height-gap, margin, maxY),
+	)
 }
 
 func (r *pointAnnotationRenderer) setLine(line *canvas.Line, from, to fyne.Position, col color.Color) {
