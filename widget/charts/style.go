@@ -99,7 +99,7 @@ func withAlpha(c color.Color, alpha uint8) color.Color {
 	return color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: alpha}
 }
 
-// niceTicks returns rounded values between min and max, at most count intervals.
+// niceTicks returns rounded ticks inside the min..max range.
 func niceTicks(min, max float64, count int) []float64 {
 	if count < 1 {
 		count = 1
@@ -108,18 +108,61 @@ func niceTicks(min, max float64, count int) []float64 {
 		max = min + 1
 	}
 
-	step := niceStep((max - min) / float64(count))
-	start := math.Floor(min/step) * step
-	end := math.Ceil(max/step) * step
+	raw := (max - min) / float64(count)
+	lower := ticksWithStep(min, max, niceStepFloor(raw))
+	upper := ticksWithStep(min, max, niceStep(raw))
+	target := count + 1
 
-	ticks := []float64{}
-	for value := start; value <= end+step/2; value += step {
-		ticks = append(ticks, roundTo(value, step))
+	var ticks []float64
+	switch {
+	case len(lower) == 0:
+		ticks = upper
+	case len(upper) == 0:
+		ticks = lower
+	default:
+		lowerDiff := len(lower) - target
+		if lowerDiff < 0 {
+			lowerDiff = -lowerDiff
+		}
+		upperDiff := len(upper) - target
+		if upperDiff < 0 {
+			upperDiff = -upperDiff
+		}
+		if upperDiff < lowerDiff || (upperDiff == lowerDiff && len(upper) < len(lower)) {
+			ticks = upper
+		} else {
+			ticks = lower
+		}
+	}
+	if len(ticks) < 2 {
+		return []float64{min, max}
 	}
 	return ticks
 }
 
-// niceStep returns a rounded step, close to the given raw step.
+// ticksWithStep returns the multiples of step inside min..max.
+func ticksWithStep(min, max, step float64) []float64 {
+	if step <= 0 {
+		return nil
+	}
+	epsilon := step * 1e-9
+	first := math.Ceil((min - epsilon) / step)
+	last := math.Floor((max + epsilon) / step)
+	if last < first {
+		return nil
+	}
+	count := int(last-first) + 1
+	if count > 64 {
+		count = 64
+	}
+	ticks := make([]float64, 0, count)
+	for i := range count {
+		ticks = append(ticks, roundTo((first+float64(i))*step, step))
+	}
+	return ticks
+}
+
+// niceStep returns the smallest rounded step greater than or equal to raw.
 func niceStep(raw float64) float64 {
 	if raw <= 0 {
 		return 1
@@ -136,6 +179,24 @@ func niceStep(raw float64) float64 {
 		return 5 * base
 	default:
 		return 10 * base
+	}
+}
+
+// niceStepFloor returns the largest rounded step lower than or equal to raw.
+func niceStepFloor(raw float64) float64 {
+	if raw <= 0 {
+		return 1
+	}
+	exp := math.Floor(math.Log10(raw))
+	base := math.Pow(10, exp)
+	norm := raw / base
+	switch {
+	case norm >= 5:
+		return 5 * base
+	case norm >= 2:
+		return 2 * base
+	default:
+		return base
 	}
 }
 
@@ -267,47 +328,28 @@ func (r *fixedRange) bounds() (min, max float64) {
 // fixedAxis returns a fixed range with the grid ticks that fit inside it.
 func fixedAxis(r *fixedRange, count int) (min, max float64, ticks []float64) {
 	min, max = r.bounds()
-	all := niceTicks(min, max, count)
-	ticks = make([]float64, 0, len(all))
-	for _, tick := range all {
-		if tick < min-1e-9 || tick > max+1e-9 {
-			continue
-		}
-		ticks = append(ticks, tick)
-	}
-	if len(ticks) < 2 {
-		ticks = []float64{min, max}
-	}
-	return min, max, ticks
+	return min, max, niceTicks(min, max, count)
 }
 
-// xAxis returns the displayed X range and the ticks of numeric X charts.
+// xAxis returns the displayed X range and the ticks of numeric X charts. The
+// automatic range keeps the data bounds, so a series fills the plot area.
 func (o *options) xAxis(series []Series, count int) (min, max float64, ticks []float64) {
 	if o.fixedX != nil {
 		return fixedAxis(o.fixedX, count)
 	}
 	min, max = xRange(series)
-	return axisRange(min, max, count)
+	return min, max, niceTicks(min, max, count)
 }
 
 // yAxis returns the displayed Y range and the ticks of the series. The zero is
-// included when origin is true, unless a fixed range is set.
+// included when origin is true, unless a fixed range is set. The automatic
+// range keeps the data bounds.
 func (o *options) yAxis(series []Series, origin bool, count int) (min, max float64, ticks []float64) {
 	if o.fixedY != nil {
 		return fixedAxis(o.fixedY, count)
 	}
 	min, max = yRange(series, origin)
-	return axisRange(min, max, count)
-}
-
-// axisRange returns the range to display and the ticks to draw. The range is
-// rounded to the ticks, so the grid lines are always inside the plot area.
-func axisRange(min, max float64, count int) (roundedMin, roundedMax float64, ticks []float64) {
-	ticks = niceTicks(min, max, count)
-	if len(ticks) > 1 {
-		min, max = ticks[0], ticks[len(ticks)-1]
-	}
-	return min, max, ticks
+	return min, max, niceTicks(min, max, count)
 }
 
 // format formats a Y value with the Y format function, or with the default

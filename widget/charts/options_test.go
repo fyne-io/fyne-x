@@ -57,6 +57,55 @@ func TestFixedRanges(t *testing.T) {
 	}
 }
 
+func TestAutoAxisKeepsDataBounds(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	samples := make([]Sample, 500)
+	for i := range samples {
+		samples[i] = Sample{X: float64(i), Y: math.Sin(float64(i)*0.05) * 10}
+	}
+	chart := NewLineChart()
+	chart.SetSeries(Series{Samples: samples})
+
+	minX, maxX, xTicks := chart.options.xAxis(chart.series, 4)
+	if minX != 0 || maxX != 499 {
+		t.Errorf("automatic X range = %v..%v, want 0..499", minX, maxX)
+	}
+	if len(xTicks) < 3 {
+		t.Errorf("automatic X axis has %d ticks %v, want several inside the data", len(xTicks), xTicks)
+	}
+	for _, tick := range xTicks {
+		if tick < minX || tick > maxX {
+			t.Errorf("X tick %v is outside the automatic data range %v..%v", tick, minX, maxX)
+		}
+	}
+
+	size := fyne.NewSize(600, 400)
+	renderer := chart.CreateRenderer()
+	renderer.Layout(size)
+	last, ok := chart.DataPosition(0, len(samples)-1)
+	if !ok {
+		t.Fatal("DataPosition failed on the last sample")
+	}
+	pos, plotSize := renderer.(*cartesianRenderer).chrome.plotRect(size)
+	if want := pos.X + plotSize.Width; math.Abs(float64(last.X-want)) > 0.5 {
+		t.Errorf("last sample X = %v, want the right edge of the plot %v", last.X, want)
+	}
+
+	scatter := NewScatterChart()
+	scatter.SetSeries(Series{Samples: []Sample{{X: 0, Y: -12}, {X: 10, Y: 12}}})
+	minY, maxY, yTicks := scatter.options.yAxis(scatter.series, false, 4)
+	if minY != -12 || maxY != 12 {
+		t.Errorf("automatic Y range = %v..%v, want -12..12", minY, maxY)
+	}
+	for _, tick := range yTicks {
+		if tick < minY || tick > maxY {
+			t.Errorf("Y tick %v is outside the automatic data range %v..%v", tick, minY, maxY)
+		}
+	}
+}
+
 func TestMinSize(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
