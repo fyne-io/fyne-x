@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"log"
+	"os"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -16,11 +18,20 @@ import (
 )
 
 //go:generate go run ./themes_generator.go
+//go:generate go run . -themes-docs
+
+// themeOption describes an option accepted by a theme constructor.
+type themeOption struct {
+	Name string
+	Doc  string
+}
 
 // themeChoice is one theme listed in the sidebar.
 type themeChoice struct {
-	Name string
-	New  func() fyne.Theme
+	Name     string
+	Function string
+	Options  []themeOption
+	New      func() fyne.Theme
 }
 
 // variantTheme forces the light or dark variant of a theme. The application
@@ -38,6 +49,13 @@ func (t variantTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant)
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-themes-docs" {
+		if err := writeThemesDocs(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	a := app.NewWithID("io.fyne.x.demo.theme")
 	w := a.NewWindow("Theme demo")
 	w.Resize(fyne.NewSize(1040, 860))

@@ -370,30 +370,4 @@ pw := validation.NewPassword(70) // Minimum password entropy allowed defined as 
 
 ## Themes
 
-### Adwaita
-
-Adwaita is the theme used in new the versions of KDE and Gnome (and derivatives) on GNU/Linux.
-This theme proposes a color-schme taken from the Adwaita scpecification.
-
-Use it with:
-
-```go
-import "fyne.io/x/fyne/theme"
-//...
-
-app := app.New()
-app.Settings().SetTheme(theme.AdwaitaTheme())
-```
-
-![Adwaita Dark](./img/adwaita-theme-dark.png)
-
-![Adwaita Light](./img/adwaita-theme-light.png)
-
-### Theme demo
-
-The theme demo shows the main Fyne widgets and the theme icons. It can switch between the default theme and Adwaita, and between the system, light and dark variants. For Adwaita, a checkbox controls whether the theme follows the desktop accent color through the freedesktop portal:
-
-```sh
-go run -tags wayland ./cmd/theme_demo
-```
-
+See [theme/README.md](./theme/README.md) for the available themes, usage examples and screenshots. When adding a theme in `theme/`, run `go generate ./cmd/theme_demo` to refresh the demo theme list and the theme documentation.

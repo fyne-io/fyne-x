@@ -29,10 +29,17 @@ const (
 	themesImportName = "xtheme"
 )
 
+type optionFunc struct {
+	name string
+	doc  string
+}
+
 type themeFunc struct {
-	name     string
-	fn       string
-	variadic bool
+	name       string
+	fn         string
+	variadic   bool
+	optionType string
+	options    []optionFunc
 }
 
 func main() {
@@ -49,14 +56,28 @@ func main() {
 	fmt.Fprintf(&buf, "\tfynetheme \"fyne.io/fyne/v2/theme\"\n")
 	fmt.Fprintf(&buf, "\t%s %q\n", themesImportName, themesImport)
 	buf.WriteString(")\n\n")
+	buf.WriteString("// availableThemes lists the themes shown in the demo. It is generated from\n")
+	buf.WriteString("// the exported Theme() constructors in the fyne-x theme package so new themes\n")
+	buf.WriteString("// are picked up by running go generate.\n")
 	buf.WriteString("var availableThemes = []themeChoice{\n")
 	buf.WriteString("\t{Name: \"Default\", New: fynetheme.DefaultTheme},\n")
 	for _, item := range themes {
-		if item.variadic {
-			fmt.Fprintf(&buf, "\t{Name: %q, New: func() fyne.Theme { return %s.%s() }},\n", item.name, themesImportName, item.fn)
-			continue
+		buf.WriteString("\t{\n")
+		fmt.Fprintf(&buf, "\t\tName: %q,\n", item.name)
+		fmt.Fprintf(&buf, "\t\tFunction: %q,\n", item.fn)
+		if len(item.options) > 0 {
+			buf.WriteString("\t\tOptions: []themeOption{\n")
+			for _, option := range item.options {
+				fmt.Fprintf(&buf, "\t\t\t{Name: %q, Doc: %q},\n", option.name, option.doc)
+			}
+			buf.WriteString("\t\t},\n")
 		}
-		fmt.Fprintf(&buf, "\t{Name: %q, New: %s.%s},\n", item.name, themesImportName, item.fn)
+		if item.variadic {
+			fmt.Fprintf(&buf, "\t\tNew: func() fyne.Theme { return %s.%s() },\n", themesImportName, item.fn)
+		} else {
+			fmt.Fprintf(&buf, "\t\tNew: %s.%s,\n", themesImportName, item.fn)
+		}
+		buf.WriteString("\t},\n")
 	}
 	buf.WriteString("}\n")
 
@@ -77,12 +98,13 @@ func findThemes(dir string) ([]themeFunc, error) {
 
 	fset := token.NewFileSet()
 	var themes []themeFunc
+	optionFuncs := map[string][]optionFunc{}
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, 0)
+		file, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.ParseComments)
 		if err != nil {
 			return nil, err
 		}
@@ -94,45 +116,96 @@ func findThemes(dir string) ([]themeFunc, error) {
 			if !ok || fn.Recv != nil {
 				continue
 			}
-			variadic, ok := isThemeConstructor(fn)
-			if !ok {
+			if variadic, optionType, ok := isThemeConstructor(fn); ok {
+				themes = append(themes, themeFunc{
+					name:       strings.TrimSuffix(fn.Name.Name, "Theme"),
+					fn:         fn.Name.Name,
+					variadic:   variadic,
+					optionType: optionType,
+				})
 				continue
 			}
-			themes = append(themes, themeFunc{
-				name:     strings.TrimSuffix(fn.Name.Name, "Theme"),
-				fn:       fn.Name.Name,
-				variadic: variadic,
-			})
+			if optionType, ok := isOptionConstructor(fn); ok {
+				optionFuncs[optionType] = append(optionFuncs[optionType], optionFunc{
+					name: fn.Name.Name,
+					doc:  docText(fn),
+				})
+			}
 		}
 	}
 
+	for i := range themes {
+		if themes[i].optionType == "" {
+			continue
+		}
+		themes[i].options = optionFuncs[themes[i].optionType]
+		sort.Slice(themes[i].options, func(a, b int) bool {
+			return themes[i].options[a].name < themes[i].options[b].name
+		})
+	}
 	sort.Slice(themes, func(i, j int) bool {
 		return themes[i].name < themes[j].name
 	})
 	return themes, nil
 }
 
-func isThemeConstructor(fn *ast.FuncDecl) (variadic, ok bool) {
+func isThemeConstructor(fn *ast.FuncDecl) (variadic bool, optionType string, ok bool) {
 	if !ast.IsExported(fn.Name.Name) || !strings.HasSuffix(fn.Name.Name, "Theme") || fn.Name.Name == "Theme" {
-		return false, false
+		return false, "", false
 	}
 	if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
 		if len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) > 1 {
-			return false, false
+			return false, "", false
 		}
-		if _, ok := fn.Type.Params.List[0].Type.(*ast.Ellipsis); !ok {
-			return false, false
+		ellipsis, ok := fn.Type.Params.List[0].Type.(*ast.Ellipsis)
+		if !ok {
+			return false, "", false
+		}
+		ident, ok := ellipsis.Elt.(*ast.Ident)
+		if !ok {
+			return false, "", false
 		}
 		variadic = true
+		optionType = ident.Name
 	}
 	results := fn.Type.Results
 	if results == nil || len(results.List) != 1 || len(results.List[0].Names) > 1 {
-		return false, false
+		return false, "", false
 	}
 	sel, ok := results.List[0].Type.(*ast.SelectorExpr)
 	if !ok {
-		return false, false
+		return false, "", false
 	}
 	ident, ok := sel.X.(*ast.Ident)
-	return variadic, ok && ident.Name == "fyne" && sel.Sel.Name == "Theme"
+	if !ok || ident.Name != "fyne" || sel.Sel.Name != "Theme" {
+		return false, "", false
+	}
+	return variadic, optionType, true
+}
+
+func isOptionConstructor(fn *ast.FuncDecl) (string, bool) {
+	if !ast.IsExported(fn.Name.Name) {
+		return "", false
+	}
+	if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
+		return "", false
+	}
+	results := fn.Type.Results
+	if results == nil || len(results.List) != 1 || len(results.List[0].Names) > 1 {
+		return "", false
+	}
+	ident, ok := results.List[0].Type.(*ast.Ident)
+	if !ok || !strings.HasSuffix(ident.Name, "Option") {
+		return "", false
+	}
+	return ident.Name, true
+}
+
+func docText(fn *ast.FuncDecl) string {
+	if fn.Doc == nil {
+		return ""
+	}
+	text := strings.Join(strings.Fields(fn.Doc.Text()), " ")
+	text = strings.TrimSpace(strings.TrimPrefix(text, fn.Name.Name))
+	return text
 }

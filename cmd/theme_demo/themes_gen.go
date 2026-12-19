@@ -8,7 +8,17 @@ import (
 	xtheme "fyne.io/x/fyne/theme"
 )
 
+// availableThemes lists the themes shown in the demo. It is generated from
+// the exported Theme() constructors in the fyne-x theme package so new themes
+// are picked up by running go generate.
 var availableThemes = []themeChoice{
 	{Name: "Default", New: fynetheme.DefaultTheme},
-	{Name: "Adwaita", New: func() fyne.Theme { return xtheme.AdwaitaTheme() }},
+	{
+		Name:     "Adwaita",
+		Function: "AdwaitaTheme",
+		Options: []themeOption{
+			{Name: "WithPortalAccentColor", Doc: "makes the theme follow the accent color provided by the desktop portal when it is available."},
+		},
+		New: func() fyne.Theme { return xtheme.AdwaitaTheme() },
+	},
 }
