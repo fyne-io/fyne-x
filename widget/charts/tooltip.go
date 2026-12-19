@@ -1,7 +1,7 @@
 package charts
 
 import (
-	"fyne.io/x/fyne/widget/internal/charttip"
+	"fyne.io/x/fyne/widget/charts/internal/charttip"
 )
 
 // newChartTooltip creates a hidden tooltip, shown under the pointer.

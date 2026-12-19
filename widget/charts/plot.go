@@ -9,7 +9,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/widget"
-	"fyne.io/x/fyne/widget/internal/charttip"
+	"fyne.io/x/fyne/widget/charts/internal/charttip"
 )
 
 // Type defines the kind of plot (pie, bar, line...).
