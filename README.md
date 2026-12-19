@@ -389,3 +389,11 @@ app.Settings().SetTheme(theme.AdwaitaTheme())
 
 ![Adwaita Light](./img/adwaita-theme-light.png)
 
+### Theme demo
+
+The theme demo shows the main Fyne widgets and the theme icons. It can switch between the default theme and Adwaita, and between the system, light and dark variants:
+
+```sh
+go run -tags wayland ./cmd/theme_demo
+```
+
