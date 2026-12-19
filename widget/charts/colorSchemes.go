@@ -20,7 +20,7 @@ func RandomScheme() Scheme {
 	random := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	scheme := make(Scheme, 0, 360)
-	for i := 0; i < 360; i++ {
+	for range 360 {
 		col := color.NRGBA{
 			R: uint8(random.Intn(255)),
 			G: uint8(random.Intn(255)),

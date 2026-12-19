@@ -93,7 +93,7 @@ func newChrome() *chartChrome {
 		},
 	}
 
-	for i := 0; i < chromeSlots; i++ {
+	for range chromeSlots {
 		c.valueGrid = append(c.valueGrid, canvas.NewLine(color.Transparent))
 		c.valueLabels = append(c.valueLabels, canvas.NewText("", color.Transparent))
 		c.valueMeasure = append(c.valueMeasure, textMeasure{})
@@ -142,7 +142,7 @@ func (c *chartChrome) measureValueLabels(ticks []float64, options *options, text
 	if count > chromeSlots {
 		count = chromeSlots
 	}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		size := c.valueMeasure[i].measure(c.valueLabels[i], options.format(ticks[i]), textSize)
 		if size.Width > widest {
 			widest = size.Width
@@ -160,7 +160,7 @@ func (c *chartChrome) measureCrossLabels(ticks []float64, options *options, text
 	if count > chromeSlots {
 		count = chromeSlots
 	}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		size := c.crossMeasure[i].measure(c.crossLabels[i], options.formatX(ticks[i]), textSize)
 		if size.Width > widest {
 			widest = size.Width
@@ -248,7 +248,7 @@ func (c *chartChrome) hideCategories() {
 // categoryBlockHeight returns the height of the active lines of a block.
 func categoryBlockHeight(block *categoryBlock) float32 {
 	height := float32(0)
-	for i := 0; i < block.count && i < len(block.lines); i++ {
+	for i := range min(block.count, len(block.lines)) {
 		if i > 0 {
 			height += categoryLineGap
 		}
@@ -390,7 +390,7 @@ func (c *chartChrome) placeValueAxisVertical(pos fyne.Position, plotSize fyne.Si
 	if count > chromeSlots {
 		count = chromeSlots
 	}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		label := c.valueLabels[i]
 		if !options.labels {
 			label.Hide()
@@ -428,7 +428,7 @@ func (c *chartChrome) placeValueAxisHorizontal(pos fyne.Position, plotSize fyne.
 	if count > chromeSlots {
 		count = chromeSlots
 	}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		label := c.valueLabels[i]
 		if !options.labels {
 			label.Hide()
@@ -466,7 +466,7 @@ func (c *chartChrome) placeCrossAxis(pos fyne.Position, plotSize fyne.Size, min,
 	if count > chromeSlots {
 		count = chromeSlots
 	}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		label := c.crossLabels[i]
 		if !options.labels {
 			label.Hide()
@@ -531,7 +531,7 @@ func (c *chartChrome) placeCategoriesVertical(pos fyne.Position, plotSize fyne.S
 		anchor := categoryAt(i, pos, plotSize)
 		block := &c.categoryBlocks[i]
 		y := pos.Y + plotSize.Height + categoryGap
-		for j := 0; j < block.count && j < len(block.lines); j++ {
+		for j := range min(block.count, len(block.lines)) {
 			line := &block.lines[j]
 			size := line.measure.size
 			line.text.Color = pal.muted
@@ -552,7 +552,7 @@ func (c *chartChrome) placeCategoriesHorizontal(pos fyne.Position, plotSize fyne
 		anchor := categoryAt(i, pos, plotSize)
 		block := &c.categoryBlocks[i]
 		y := anchor.Y - categoryBlockHeight(block)/2
-		for j := 0; j < block.count && j < len(block.lines); j++ {
+		for j := range min(block.count, len(block.lines)) {
 			line := &block.lines[j]
 			size := line.measure.size
 			line.text.Color = pal.muted

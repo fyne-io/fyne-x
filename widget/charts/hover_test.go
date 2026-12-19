@@ -125,7 +125,7 @@ func TestPieGetDataAt(t *testing.T) {
 	defer win.Close()
 
 	renderer := chart.renderer.(*pieChartRenderer)
-	for index := 0; index < 2; index++ {
+	for index := range 2 {
 		position := renderer.AtIndex(0, index).Position
 		got := chart.GetDataAt(fyne.PointEvent{Position: position})
 		if len(got) != 1 || got[0].Index != index {

@@ -30,7 +30,7 @@ func BenchmarkLineRaster(b *testing.B) {
 			renderer.Layout(fyne.NewSize(640, 360))
 
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for range b.N {
 				renderer.Layout(fyne.NewSize(640, 360))
 			}
 		})
@@ -42,7 +42,7 @@ func BenchmarkScatterRaster(b *testing.B) {
 	defer a.Quit()
 
 	chart := NewScatterChart(WithPointRadius(4))
-	for group := 0; group < 3; group++ {
+	for group := range 3 {
 		samples := make([]Sample, 90)
 		for i := range samples {
 			samples[i] = Sample{X: float64(group*40 + i%30), Y: float64(i % 50)}
@@ -54,7 +54,7 @@ func BenchmarkScatterRaster(b *testing.B) {
 	renderer.Layout(fyne.NewSize(640, 360))
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		renderer.raster(600, 320)
 	}
 }
@@ -73,7 +73,7 @@ func BenchmarkChartLayout(b *testing.B) {
 	size := fyne.NewSize(640, 360)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		renderer.Layout(size)
 	}
 }
@@ -91,7 +91,7 @@ func BenchmarkChartLayoutResize(b *testing.B) {
 	renderer := newCartesianRenderer(chart)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for i := range b.N {
 		renderer.Layout(fyne.NewSize(640+float32(i%120), 360+float32(i%80)))
 	}
 }
@@ -125,7 +125,7 @@ func BenchmarkLineSeriesLayout(b *testing.B) {
 			renderer.Layout(fyne.NewSize(640, 360))
 
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for range b.N {
 				renderer.Layout(fyne.NewSize(640, 360))
 			}
 		})
@@ -157,7 +157,7 @@ func BenchmarkHistogramSeriesRaster(b *testing.B) {
 			renderer.Layout(fyne.NewSize(900, 600))
 
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for range b.N {
 				renderer.Layout(fyne.NewSize(900, 600))
 			}
 		})
@@ -180,7 +180,7 @@ func BenchmarkHistogramSeriesLayout(b *testing.B) {
 	size := fyne.NewSize(900, 600)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		renderer.Layout(size)
 	}
 }

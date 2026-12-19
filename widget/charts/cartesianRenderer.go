@@ -171,7 +171,7 @@ func (m plotMap) categoryScreen(value float64) float32 {
 	if value >= m.categories[last] {
 		return center(last)
 	}
-	for i := 0; i < last; i++ {
+	for i := range last {
 		if value < m.categories[i] || value > m.categories[i+1] {
 			continue
 		}

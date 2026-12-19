@@ -221,7 +221,7 @@ func TestHorizontalBars(t *testing.T) {
 	if block.count != 2 || len(block.lines) < 2 {
 		t.Fatal("multi-line category label was not split")
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		line := block.lines[i]
 		if !line.text.Visible() {
 			t.Errorf("horizontal category line %d is hidden", i)
@@ -346,7 +346,7 @@ func TestMultiLineCategoryMargins(t *testing.T) {
 	if block.count != 2 || len(block.lines) < 2 {
 		t.Fatal("multi-line category label was not split")
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if !block.lines[i].text.Visible() {
 			t.Errorf("category line %d is hidden", i)
 		}

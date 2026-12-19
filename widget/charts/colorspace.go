@@ -291,7 +291,7 @@ func getBounds(l float64) [6][2]float64 {
 		sub2 = l / kappa
 	}
 	for i := range m {
-		for k := 0; k < 2; k++ {
+		for k := range 2 {
 			top1 := (284517.0*m[i][0] - 94839.0*m[i][2]) * sub2
 			top2 := (838422.0*m[i][2]+769860.0*m[i][1]+731718.0*m[i][0])*l*sub2 - 769860.0*float64(k)*l
 			bottom := (632260.0*m[i][2]-126452.0*m[i][1])*sub2 + 126452.0*float64(k)
@@ -316,7 +316,7 @@ func lengthOfRayUntilIntersect(theta, x, y float64) (length float64) {
 }
 
 func dotProduct(a, b [3]float64) (dot float64) {
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		dot += a[i] * b[i]
 	}
 	return

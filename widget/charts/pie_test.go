@@ -51,8 +51,8 @@ func TestPieFullSlice(t *testing.T) {
 		t.Fatal("pie raster is not an RGBA image")
 	}
 	opaque := 0
-	for y := 0; y < 160; y++ {
-		for x := 0; x < 160; x++ {
+	for y := range 160 {
+		for x := range 160 {
 			if _, _, _, alpha := img.At(x, y).RGBA(); alpha != 0 {
 				opaque++
 			}
