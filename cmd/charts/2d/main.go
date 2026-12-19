@@ -23,6 +23,7 @@ func main() {
 		{"Line", lineSection()},
 		{"Bars", barsSection()},
 		{"Histogram", histogramSection()},
+		{"Animated", animatedSection()},
 		{"Mixed marks", overlaySection()},
 		{"Stacked bars", stackedSection()},
 		{"Pyramid", pyramidSection()},

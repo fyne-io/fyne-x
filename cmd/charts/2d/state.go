@@ -22,6 +22,7 @@ func stateSection() fyne.CanvasObject {
 - mixed marks (line, bars, points) on the same cartesian axes
 - stacked, diverging and horizontal bars
 - multi-line category labels
+- simulated animated equalizer histogram
 - custom Fyne overlays positioned with DataPosition and DataRect
 
 ## Missing

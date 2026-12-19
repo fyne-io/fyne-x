@@ -184,3 +184,35 @@ func BenchmarkHistogramSeriesLayout(b *testing.B) {
 		renderer.Layout(size)
 	}
 }
+
+func BenchmarkHistogramEqualizerUpdate(b *testing.B) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	const bands = 31
+	edges := make([]float64, bands+1)
+	categories := make([]string, bands)
+	counts := make([]float64, bands)
+	for i := range edges {
+		edges[i] = float64(i)
+	}
+	for i := range counts {
+		counts[i] = 20 + float64((i*17)%70)
+	}
+
+	chart := NewHistogramChart(
+		WithCategories(categories...),
+		WithCornerRadius(2),
+		WithYRange(0, 100),
+	)
+	chart.SetBins(edges, counts)
+	renderer := chart.CreateRenderer()
+	renderer.Layout(fyne.NewSize(900, 500))
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		counts[i%bands] = 4 + float64((i*29)%92)
+		chart.SetBins(edges, counts)
+	}
+}

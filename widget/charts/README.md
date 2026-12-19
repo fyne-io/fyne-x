@@ -252,7 +252,8 @@ Mixed marks and Stacked bars sections of the demo draw arrows with
 ## Demo
 
 The demo shows every chart type, mixed marks, stacked and horizontal bars, a
-horizontal age pyramid with percentage labels and multi-line category labels:
+horizontal age pyramid with percentage labels, multi-line category labels and a
+simulated real-time audio equalizer updating a 31-band histogram:
 
 ```sh
 go run ./cmd/charts/2d
