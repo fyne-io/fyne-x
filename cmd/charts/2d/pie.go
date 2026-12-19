@@ -41,7 +41,12 @@ func pieSection() fyne.CanvasObject {
 	})
 	labels.SetChecked(true)
 
-	controls := container.NewHBox(widget.NewLabel("Colors"), palette, labels)
+	legend := widget.NewCheck("Legend", func(checked bool) {
+		chart.SetLegend(checked)
+	})
+	legend.SetChecked(true)
+
+	controls := container.NewHBox(widget.NewLabel("Colors"), palette, labels, legend)
 	desc := "Five slices with their names in the legend. The colors come from the " +
 		"theme by default, the scheme can be changed."
 	return sectionView("Pie chart", desc, controls, chart)
