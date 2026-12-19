@@ -9,6 +9,19 @@ import (
 // Option configures a chart at creation.
 type Option func(*options)
 
+// LegendPosition is where the legend is placed relative to a chart.
+type LegendPosition uint8
+
+const (
+	// LegendAuto uses the default placement: inside the top right corner of a
+	// cartesian plot, or on the right of a pie chart.
+	LegendAuto LegendPosition = iota
+	// LegendRight reserves a column on the right of the chart for the legend.
+	LegendRight
+	// LegendLeft reserves a column on the left of the chart for the legend.
+	LegendLeft
+)
+
 // fixedRange is a range set explicitly by the caller.
 type fixedRange struct {
 	min, max float64
@@ -16,29 +29,30 @@ type fixedRange struct {
 
 // options holds the settings of a chart.
 type options struct {
-	lineWidth    float32
-	fill         bool
-	lineColor    color.Color
-	scheme       Scheme
-	grid         bool
-	labels       bool
-	legend       bool
-	categories   []string
-	stacked      bool
-	horizontal   bool
-	cornerRadius float32
-	pointRadius  float32
-	barWidth     float32
-	yFormat      func(float64) string
-	xFormat      func(float64) string
-	fixedX       *fixedRange
-	fixedY       *fixedRange
-	minSize      fyne.Size
-	bins         int
-	sliceLabels  bool
-	hover        func(HoverInfo)
-	tooltip      bool
-	tooltipText  func(HoverInfo) string
+	lineWidth      float32
+	fill           bool
+	lineColor      color.Color
+	scheme         Scheme
+	grid           bool
+	labels         bool
+	legend         bool
+	legendPosition LegendPosition
+	categories     []string
+	stacked        bool
+	horizontal     bool
+	cornerRadius   float32
+	pointRadius    float32
+	barWidth       float32
+	yFormat        func(float64) string
+	xFormat        func(float64) string
+	fixedX         *fixedRange
+	fixedY         *fixedRange
+	minSize        fyne.Size
+	bins           int
+	sliceLabels    bool
+	hover          func(HoverInfo)
+	tooltip        bool
+	tooltipText    func(HoverInfo) string
 }
 
 // defaultOptions returns the options used when none is given.
@@ -89,6 +103,13 @@ func WithLabels(show bool) Option {
 // WithLegend shows or hides the legend.
 func WithLegend(show bool) Option {
 	return func(o *options) { o.legend = show }
+}
+
+// WithLegendPosition sets where the legend is placed. LegendRight and
+// LegendLeft reserve a column beside the chart, so the legend does not cover
+// the bars or lines.
+func WithLegendPosition(position LegendPosition) Option {
+	return func(o *options) { o.legendPosition = position }
 }
 
 // WithCategories sets the labels of the categories of a bar or histogram

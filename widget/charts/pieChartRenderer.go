@@ -20,6 +20,14 @@ var _ Pointable = (*pieChartRenderer)(nil)
 var _ Overlayable = (*pieChartRenderer)(nil)
 var _ Rasterizer = (*pieChartRenderer)(nil)
 
+const (
+	pieLabelAnchor  = 0.95
+	pieLabelElbow   = 1.14
+	pieLabelLeader  = 10
+	pieLabelTextGap = 4
+	pieLabelPadding = 4
+)
+
 type pieChartRenderer struct {
 	chart     *Chart
 	image     *canvas.Raster
@@ -109,6 +117,55 @@ func (p *pieChartRenderer) AtIndex(_, index int) *DataInfo {
 	return p.indexLocked(index)
 }
 
+// pieGeometry returns the center and radius of the pie inside the given
+// drawing area, and whether the slice labels fit around it. When slice labels
+// do not fit, the radius falls back to the space without labels and the caller
+// hides them.
+func (p *pieChartRenderer) pieGeometry(size fyne.Size) (fyne.Position, float64, bool) {
+	center := fyne.NewPos(size.Width/2, size.Height/2)
+	width, height := float64(size.Width), float64(size.Height)
+	baseRadius := math.Min(width, height)/2 - float64(p.chart.options.lineWidth)*2
+	if baseRadius <= 0 {
+		return center, 0, false
+	}
+	if !p.chart.options.sliceLabels {
+		return center, baseRadius, false
+	}
+
+	values := p.values()
+	total := p.sum(values)
+	if len(values) == 0 || total == 0 {
+		return center, baseRadius, false
+	}
+	names := p.names()
+	textSize := theme.TextSize() - 3
+	labelOverhead := float64(pieLabelLeader + pieLabelTextGap + pieLabelPadding)
+	maxRadius := baseRadius
+	angle := 0.0
+	for i, value := range values {
+		sliceAngle := p.getAngle(total, value)
+		mid := angle + sliceAngle/2
+		angle += sliceAngle
+
+		label := fmt.Sprintf("%s %.0f%%", names[i], value/total*100)
+		textWidth := float64(fyne.MeasureText(label, textSize, fyne.TextStyle{}).Width)
+		available := width/2 - labelOverhead - textWidth
+		if available <= 0 {
+			return center, baseRadius, false
+		}
+		reach := math.Abs(math.Cos((mid-90)*math.Pi/180)) * pieLabelElbow
+		if reach > 1e-6 {
+			if limit := available / reach; limit < maxRadius {
+				maxRadius = limit
+			}
+		}
+	}
+	if maxRadius <= float64(p.chart.options.lineWidth)*2+1 {
+		return center, baseRadius, false
+	}
+	return center, maxRadius, true
+}
+
 // indexLocked returns the data of a slice. The caller must hold the chart lock.
 func (p *pieChartRenderer) indexLocked(index int) *DataInfo {
 	if index < 0 || index >= len(p.chart.slices) {
@@ -127,13 +184,12 @@ func (p *pieChartRenderer) indexLocked(index int) *DataInfo {
 		angle += next
 	}
 
-	w := p.image.Size().Width
-	h := p.image.Size().Height
-	radius := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.lineWidth)*2
+	center, radius, _ := p.pieGeometry(p.image.Size())
 	bisector := start + angle/2
+	pos := p.image.Position()
 	position := fyne.NewPos(
-		w/2+float32(radius*0.5*math.Cos((bisector-90)*math.Pi/180)),
-		h/2+float32(radius*0.5*math.Sin((bisector-90)*math.Pi/180)),
+		pos.X+center.X+float32(radius*0.5*math.Cos((bisector-90)*math.Pi/180)),
+		pos.Y+center.Y+float32(radius*0.5*math.Sin((bisector-90)*math.Pi/180)),
 	)
 	return &DataInfo{
 		Value:    float32(p.chart.slices[index].Value),
@@ -154,15 +210,15 @@ func (p *pieChartRenderer) AtPointer(pos fyne.PointEvent) []DataInfo {
 		return nil
 	}
 
-	w := p.image.Size().Width
-	h := p.image.Size().Height
-	center := fyne.NewPos(w/2, h/2)
-	radius := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.lineWidth)*2
+	size := p.image.Size()
+	center, radius, _ := p.pieGeometry(size)
+	imagePos := p.image.Position()
+	local := fyne.NewPos(pos.Position.X-imagePos.X, size.Height-(pos.Position.Y-imagePos.Y))
 
 	var currentAngle float64
 	for i, value := range values {
 		angle := p.getAngle(total, value)
-		if p.pointInSector(radius, center, fyne.NewPos(pos.Position.X, h-pos.Position.Y), angle, currentAngle) {
+		if p.pointInSector(radius, center, local, angle, currentAngle) {
 			info := p.indexLocked(i)
 			if info == nil {
 				return nil
@@ -208,14 +264,34 @@ func (p *pieChartRenderer) layoutSize(size fyne.Size) {
 		legendWidth = legendSize.Width + 16
 	}
 
-	p.image.Move(fyne.NewPos(0, 0))
-	p.image.Resize(fyne.NewSize(size.Width-legendWidth, size.Height))
-	p.legend.box.Move(fyne.NewPos(size.Width-legendWidth+8, (size.Height-legendSize.Height)/2))
+	position := p.chart.options.legendPosition
+	if position != LegendLeft {
+		position = LegendRight
+	}
+	drawWidth := size.Width - legendWidth
+	if drawWidth < 1 {
+		drawWidth = 1
+	}
+	drawSize := fyne.NewSize(drawWidth, size.Height)
+	imagePos := fyne.NewPos(0, 0)
+	if position == LegendLeft {
+		imagePos.X = legendWidth
+	}
+	p.image.Move(imagePos)
+	p.image.Resize(drawSize)
+	p.labels.Move(imagePos)
+	p.labels.Resize(drawSize)
+
+	if position == LegendLeft {
+		p.legend.box.Move(fyne.NewPos(8, max(0, (size.Height-legendSize.Height)/2)))
+	} else {
+		p.legend.box.Move(fyne.NewPos(size.Width-legendWidth+8, max(0, (size.Height-legendSize.Height)/2)))
+	}
 
 	p.overlay.Move(fyne.NewPos(0, 0))
 	p.overlay.Resize(size)
 
-	p.layoutLabels(fyne.NewSize(size.Width-legendWidth, size.Height))
+	p.layoutLabels(drawSize)
 }
 
 func (p *pieChartRenderer) MinSize() fyne.Size {
@@ -264,14 +340,19 @@ func (p *pieChartRenderer) layoutLabels(size fyne.Size) {
 		return
 	}
 
-	pal := p.palette()
-	textSize := theme.TextSize() - 3
-	cx, cy := size.Width/2, size.Height/2
-	radius := float32(math.Min(float64(size.Width), float64(size.Height))/2 - float64(p.chart.options.lineWidth)*2)
-	if radius <= 0 {
+	center, radius, labelsFit := p.pieGeometry(size)
+	if !labelsFit || radius <= 0 {
 		p.hideLabels(0)
 		return
 	}
+
+	pal := p.palette()
+	names := p.names()
+	colors := p.colors(pal)
+	textSize := theme.TextSize() - 3
+	labelHeight := fyne.MeasureText("Ag", textSize, fyne.TextStyle{}).Height
+	cx, cy := center.X, center.Y
+	r := float32(radius)
 
 	type entry struct {
 		index  int
@@ -292,9 +373,9 @@ func (p *pieChartRenderer) layoutLabels(size fyne.Size) {
 		cos, sin := math.Cos(rot), math.Sin(rot)
 		entry := entry{
 			index:  i,
-			anchor: fyne.NewPos(cx+radius*0.95*float32(cos), cy+radius*0.95*float32(sin)),
-			elbow:  cx + radius*1.14*float32(cos),
-			y:      cy + radius*1.14*float32(sin),
+			anchor: fyne.NewPos(cx+r*pieLabelAnchor*float32(cos), cy+r*pieLabelAnchor*float32(sin)),
+			elbow:  cx + r*pieLabelElbow*float32(cos),
+			y:      cy + r*pieLabelElbow*float32(sin),
 			right:  cos >= 0,
 		}
 		if entry.right {
@@ -304,37 +385,83 @@ func (p *pieChartRenderer) layoutLabels(size fyne.Size) {
 		}
 	}
 
-	// spread the labels of each side, so they do not overlap
+	// spread the labels of each side, so they do not overlap and stay inside
+	// the chart vertically
+	minY := labelHeight/2 + 2
+	maxY := size.Height - labelHeight/2 - 2
+	if maxY < minY {
+		mid := (minY + maxY) / 2
+		minY, maxY = mid, mid
+	}
 	spread := func(entries []entry) {
+		if len(entries) == 0 {
+			return
+		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].y < entries[j].y })
-		gap := textSize + 4
+		gap := labelHeight + 4
 		for i := 1; i < len(entries); i++ {
 			if entries[i].y < entries[i-1].y+gap {
 				entries[i].y = entries[i-1].y + gap
 			}
 		}
+		if entries[len(entries)-1].y > maxY {
+			entries[len(entries)-1].y = maxY
+			for i := len(entries) - 2; i >= 0; i-- {
+				if entries[i].y > entries[i+1].y-gap {
+					entries[i].y = entries[i+1].y - gap
+				}
+			}
+		}
+		if entries[0].y < minY {
+			entries[0].y = minY
+			for i := 1; i < len(entries); i++ {
+				if entries[i].y < entries[i-1].y+gap {
+					entries[i].y = entries[i-1].y + gap
+				}
+			}
+		}
+		for i := range entries {
+			entries[i].y = min(max(entries[i].y, minY), maxY)
+		}
 	}
 	spread(left)
 	spread(right)
 
-	// keep the labels inside the chart
-	maxY := size.Height - textSize - 2
-	for i := range left {
-		if left[i].y > maxY {
-			left[i].y = maxY
-		}
-	}
-	for i := range right {
-		if right[i].y > maxY {
-			right[i].y = maxY
-		}
-	}
-
-	colors := p.colors(pal)
 	placed := 0
 	for _, entries := range [][]entry{left, right} {
 		for _, entry := range entries {
 			label := p.labelAt(entry.index)
+
+			label.text.Text = fmt.Sprintf("%s %.0f%%", names[entry.index], values[entry.index]/total*100)
+			label.text.TextSize = textSize
+			label.text.Color = colors[entry.index]
+			label.text.Resize(label.text.MinSize())
+			textWidth := label.text.MinSize().Width
+
+			end := entry.elbow + pieLabelLeader
+			if !entry.right {
+				end = entry.elbow - pieLabelLeader
+			}
+			x := end + pieLabelTextGap
+			if !entry.right {
+				x = end - pieLabelTextGap - textWidth
+			}
+			// keep the text inside the chart and point the flat line at its edge
+			if x < 2 {
+				x = 2
+				if !entry.right {
+					end = x + textWidth + pieLabelTextGap
+				}
+			}
+			if maxX := size.Width - textWidth - 2; x > maxX {
+				x = maxX
+				if entry.right {
+					end = x - pieLabelTextGap
+				}
+			}
+			if x < 2 {
+				x = 2
+			}
 
 			label.line.Position1 = entry.anchor
 			label.line.Position2 = fyne.NewPos(entry.elbow, entry.y)
@@ -342,27 +469,13 @@ func (p *pieChartRenderer) layoutLabels(size fyne.Size) {
 			label.line.StrokeWidth = 1
 			label.line.Show()
 
-			end := entry.elbow + 10
-			if !entry.right {
-				end = entry.elbow - 10
-			}
 			label.flat.Position1 = fyne.NewPos(entry.elbow, entry.y)
 			label.flat.Position2 = fyne.NewPos(end, entry.y)
 			label.flat.StrokeColor = pal.muted
 			label.flat.StrokeWidth = 1
 			label.flat.Show()
 
-			name := p.names()[entry.index]
-			label.text.Text = fmt.Sprintf("%s %.0f%%", name, values[entry.index]/total*100)
-			label.text.TextSize = textSize
-			label.text.Color = colors[entry.index]
-			label.text.Resize(label.text.MinSize())
-
-			x := end + 4
-			if !entry.right {
-				x = end - 4 - label.text.MinSize().Width
-			}
-			label.text.Move(fyne.NewPos(x, entry.y-textSize/2))
+			label.text.Move(fyne.NewPos(x, entry.y-labelHeight/2))
 			label.text.Show()
 			placed++
 		}
@@ -403,8 +516,14 @@ func (p *pieChartRenderer) raster(w, h int) image.Image {
 	scanner := p.cache.scannerFor(w, h)
 	scanner.SetColor(color.Transparent)
 
-	cx, cy := float64(w)/2, float64(h)/2
-	r := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.lineWidth)*2
+	scale := float64(scaling(p.image))
+	if scale <= 0 {
+		scale = 1
+	}
+	logicalSize := fyne.NewSize(float32(float64(w)/scale), float32(float64(h)/scale))
+	center, radius, _ := p.pieGeometry(logicalSize)
+	cx, cy := float64(center.X)*scale, float64(center.Y)*scale
+	r := radius * scale
 	px, py := cx, cy-r
 
 	filler := createFiller(scanner)
@@ -427,7 +546,7 @@ func (p *pieChartRenderer) raster(w, h int) image.Image {
 
 	if p.chart.options.lineWidth > 0 {
 		stroker := rasterx.NewStroker(w, h, scanner)
-		stroker.SetStroke(fixed.Int26_6(64*float64(p.chart.options.lineWidth*scaling(p.image))), 64, nil, nil, nil, rasterx.ArcClip)
+		stroker.SetStroke(fixed.Int26_6(64*float64(p.chart.options.lineWidth)*scale), 64, nil, nil, nil, rasterx.ArcClip)
 		px, py = cx, cy-r
 		start = 0.0
 		for _, value := range values {

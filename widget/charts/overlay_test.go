@@ -408,3 +408,54 @@ func TestDataRectValidation(t *testing.T) {
 		t.Error("DataPosition failed on an explicit bar series over a histogram")
 	}
 }
+
+func TestLegendPositions(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	chart := NewBarChart(WithLegendPosition(LegendRight))
+	chart.SetSeries(
+		Series{Name: "Cloud", Samples: []Sample{{X: 0, Y: 4}, {X: 1, Y: 6}}},
+		Series{Name: "Devices", Samples: []Sample{{X: 0, Y: 2}, {X: 1, Y: 3}}},
+		Series{Name: "Services", Samples: []Sample{{X: 0, Y: 1}, {X: 1, Y: 2}}},
+	)
+	size := fyne.NewSize(600, 400)
+	renderer := chart.CreateRenderer().(*cartesianRenderer)
+	chart.SetLegendPosition(LegendAuto)
+	renderer.Layout(size)
+
+	autoPos, autoPlot := renderer.chrome.plotRect(size)
+	legendSize := renderer.chrome.legend.box.Size()
+	for _, position := range []LegendPosition{LegendRight, LegendLeft} {
+		chart.SetLegendPosition(position)
+		renderer.Layout(size)
+		plotPos, plotSize := renderer.chrome.plotRect(size)
+		legendPos := renderer.chrome.legend.box.Position()
+		if legendSize.Width == 0 || legendSize.Height == 0 {
+			t.Fatalf("%v legend has no size", position)
+		}
+		if plotSize.Width >= autoPlot.Width {
+			t.Errorf("%v legend did not reserve width: plot width %v, want less than %v",
+				position, plotSize.Width, autoPlot.Width)
+		}
+		if legendPos.Y < 0 || legendPos.Y+legendSize.Height > size.Height {
+			t.Errorf("%v legend Y = %v height %v outside chart height %v",
+				position, legendPos.Y, legendSize.Height, size.Height)
+		}
+		if position == LegendRight {
+			if legendPos.X < plotPos.X+plotSize.Width {
+				t.Errorf("right legend at %v overlaps plot ending at %v", legendPos.X, plotPos.X+plotSize.Width)
+			}
+		} else if legendPos.X+legendSize.Width > plotPos.X {
+			t.Errorf("left legend ending at %v overlaps plot starting at %v", legendPos.X+legendSize.Width, plotPos.X)
+		}
+	}
+
+	chart.SetLegendPosition(LegendAuto)
+	renderer.Layout(size)
+	pos, plotSize := renderer.chrome.plotRect(size)
+	if pos != autoPos || plotSize != autoPlot {
+		t.Errorf("automatic legend changed the plot rect: got %v %v, want %v %v",
+			pos, plotSize, autoPos, autoPlot)
+	}
+}

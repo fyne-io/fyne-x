@@ -49,6 +49,10 @@ chart: the categories are on the vertical axis and the values on the horizontal
 axis. `WithXRange` and `WithYRange` keep their names: on a horizontal bar chart
 `WithYRange` and `WithYFormat` apply to the value axis.
 
+Use `WithLegendPosition(LegendRight)` or `WithLegendPosition(LegendLeft)` to
+place the legend in a column beside the plot instead of inside its top right
+corner, so it does not cover the bars or lines.
+
 Category labels can span several lines with `'\n'`, for example
 `WithCategories("Q1\n2025", "Q2\n2025")`.
 
@@ -126,8 +130,11 @@ chart.SetSlices(
 ```
 
 `WithSliceLabels(true)` draws the name and the percentage of each slice, with a
-line from the slice to the label. The pie chart is separate from the cartesian
-marks.
+line from the slice to the label. The pie shrinks when the chart is resized so
+the labels stay inside the chart, and they are hidden when there is not enough
+room. The legend is placed on the right by default and can be moved to the left
+with `WithLegendPosition(LegendLeft)`. The pie chart is separate from the
+cartesian marks.
 
 ![Pie chart](img/pie.png)
 
@@ -152,6 +159,7 @@ chart.SetSeries(
 | `WithGrid` | true | Grid and zero axis |
 | `WithLabels` | true | Value and category labels |
 | `WithLegend` | true | Legend |
+| `WithLegendPosition` | auto | `LegendAuto` (top right in the plot), `LegendRight` or `LegendLeft` beside the plot |
 | `WithCategories` | auto | Category labels of a bar or histogram chart, `'\n'` splits lines |
 | `WithStacked` | false | Stack the `MarkBar` series, positives up and negatives down |
 | `WithHorizontal` | false | Categories on the vertical axis, values on the horizontal axis |
@@ -186,6 +194,7 @@ chart.SetHorizontal(true)       // bar, histogram
 chart.SetGrid(false)
 chart.SetLabels(false)
 chart.SetLegend(false)
+chart.SetLegendPosition(charts.LegendRight)
 chart.SetLineWidth(3)
 chart.SetPointRadius(6)
 chart.SetFill(false)

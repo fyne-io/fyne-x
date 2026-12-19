@@ -20,6 +20,7 @@ const (
 	categoryGap       = 6
 	categoryPad       = 14
 	chromeSlots       = 16
+	legendGap         = 12
 )
 
 // chartMargins holds the space kept around the plot area.
@@ -80,6 +81,7 @@ type chartChrome struct {
 	categoryBlocks []categoryBlock
 	zero           *canvas.Line
 	legend         *chartLegend
+	legendSize     fyne.Size
 	margins        chartMargins
 }
 
@@ -282,6 +284,7 @@ func (c *chartChrome) layoutValues(size fyne.Size, xMin, xMax float64, xTicks []
 			bottom: bottom,
 		}
 	}
+	c.reserveLegend(options)
 
 	pos, plotSize := c.plotRect(size)
 	c.placeValueAxisVertical(pos, plotSize, yMin, yMax, yTicks, options, pal)
@@ -323,6 +326,7 @@ func (c *chartChrome) layoutVerticalCategories(size fyne.Size, min, max float64,
 			bottom: bottom,
 		}
 	}
+	c.reserveLegend(options)
 
 	pos, plotSize := c.plotRect(size)
 	c.placeValueAxisVertical(pos, plotSize, min, max, ticks, options, pal)
@@ -370,6 +374,7 @@ func (c *chartChrome) layoutHorizontalCategories(size fyne.Size, min, max float6
 			bottom: bottom,
 		}
 	}
+	c.reserveLegend(options)
 
 	pos, plotSize := c.plotRect(size)
 	c.placeValueAxisHorizontal(pos, plotSize, min, max, ticks, options, pal)
@@ -565,16 +570,56 @@ func (c *chartChrome) placeCategoriesHorizontal(pos fyne.Position, plotSize fyne
 	c.hideCategoryBlocksFrom(len(labels))
 }
 
-// layoutLegend places the legend at the top right of the plot area. It supports
-// as many series as needed.
-func (c *chartChrome) layoutLegend(pos fyne.Position, plotSize fyne.Size, options *options, names []string, colors []color.Color, textColor color.Color) {
+// prepareLegend measures and builds the legend entries. The reserved margins
+// are added by the layout methods, and placeLegend moves the legend once the
+// plot area is known.
+func (c *chartChrome) prepareLegend(options *options, names []string, colors []color.Color, textColor color.Color) {
 	if !options.legend {
 		names = nil
 	}
+	c.legendSize = c.legend.layout(names, colors, textColor)
+	c.legend.box.Resize(c.legendSize)
+}
 
-	size := c.legend.layout(names, colors, textColor)
-	c.legend.box.Resize(size)
-	c.legend.place(pos.X+plotSize.Width-8, pos.Y+8)
+// reserveLegend widens the margins for a legend placed beside the plot.
+func (c *chartChrome) reserveLegend(options *options) {
+	if !options.legend || (c.legendSize.Width == 0 && c.legendSize.Height == 0) {
+		return
+	}
+	switch options.legendPosition {
+	case LegendLeft:
+		c.margins.left += c.legendSize.Width + legendGap
+	case LegendRight:
+		c.margins.right += c.legendSize.Width + legendGap
+	}
+}
+
+// placeLegend places the legend inside the top right corner of the plot or in
+// the side column reserved by LegendLeft and LegendRight.
+func (c *chartChrome) placeLegend(pos fyne.Position, plotSize, fullSize fyne.Size, options *options) {
+	if !options.legend || (c.legendSize.Width == 0 && c.legendSize.Height == 0) {
+		return
+	}
+	if options.legendPosition != LegendLeft && options.legendPosition != LegendRight {
+		c.legend.place(pos.X+plotSize.Width-8, pos.Y+8)
+		return
+	}
+
+	top := pos.Y + (plotSize.Height-c.legendSize.Height)/2
+	if top < 0 {
+		top = 0
+	}
+	if maxTop := fullSize.Height - c.legendSize.Height; top > maxTop {
+		top = maxTop
+		if top < 0 {
+			top = 0
+		}
+	}
+	if options.legendPosition == LegendLeft {
+		c.legend.box.Move(fyne.NewPos(chartSparkPadding, top))
+		return
+	}
+	c.legend.box.Move(fyne.NewPos(fullSize.Width-chartMarginRight-c.legendSize.Width, top))
 }
 
 // Objects returns the chrome as a single canvas object.

@@ -13,6 +13,7 @@ func stateSection() fyne.CanvasObject {
 
 - line, bar, histogram, pie and scatter charts
 - axes, grid, value labels, zero axis and legend
+- legend placed inside the plot, or in a column on the left or right
 - fixed ranges, custom formatters and minimum sizes
 - colors read from the theme, at each draw
 - several series for line, bar and scatter

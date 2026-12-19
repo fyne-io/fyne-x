@@ -564,6 +564,9 @@ func (r *cartesianRenderer) layoutSize(size fyne.Size) {
 	minY, maxY, yTicks := r.valueAxis()
 	horizontal := (kind == Bar || kind == Histogram) && options.horizontal
 
+	names, colors := r.legendEntries(pal)
+	r.chrome.prepareLegend(options, names, colors, pal.foreground)
+
 	var pos fyne.Position
 	var plotSize fyne.Size
 	var xMin, xMax float64
@@ -604,8 +607,7 @@ func (r *cartesianRenderer) layoutSize(size fyne.Size) {
 	mp := r.mapFor(pos, plotSize)
 	r.layoutBars(mp, pal)
 
-	names, colors := r.legendEntries(pal)
-	r.chrome.layoutLegend(pos, plotSize, options, names, colors, pal.foreground)
+	r.chrome.placeLegend(pos, plotSize, size, options)
 }
 
 // legendEntries returns the names and colors shown in the legend. The bins of

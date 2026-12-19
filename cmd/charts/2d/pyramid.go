@@ -26,6 +26,7 @@ func pyramidSection() fyne.CanvasObject {
 		charts.WithHorizontal(true),
 		charts.WithStacked(true),
 		charts.WithCategories(ages...),
+		charts.WithLegendPosition(charts.LegendRight),
 		charts.WithYRange(-5, 5),
 		charts.WithYFormat(func(value float64) string {
 			return fmt.Sprintf("%.0f%%", math.Abs(value))

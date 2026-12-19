@@ -16,6 +16,7 @@ func stackedSection() fyne.CanvasObject {
 	chart := charts.NewBarChart(
 		charts.WithStacked(true),
 		charts.WithCategories(categories...),
+		charts.WithLegendPosition(charts.LegendRight),
 		charts.WithTooltip(),
 	)
 	chart.SetSeries(
@@ -39,13 +40,26 @@ func stackedSection() fyne.CanvasObject {
 		annotation.Refresh()
 	})
 	stacked.SetChecked(true)
+	legendPosition := widget.NewSelect([]string{"Auto", "Right", "Left"}, func(value string) {
+		switch value {
+		case "Right":
+			chart.SetLegendPosition(charts.LegendRight)
+		case "Left":
+			chart.SetLegendPosition(charts.LegendLeft)
+		default:
+			chart.SetLegendPosition(charts.LegendAuto)
+		}
+		annotation.Refresh()
+	})
+	legendPosition.SetSelected("Right")
 	controls := container.NewVBox(
 		chartOptionsControlsFor([]*charts.Chart{chart}, true, annotation.Refresh),
-		stacked,
+		container.NewHBox(stacked, widget.NewLabel("Legend side"), legendPosition),
 	)
 
 	desc := "Three series stacked vertically, with multi-line category labels. " +
 		"Uncheck Stacked to compare the grouped bars. The label above the highest " +
-		"segment is a custom Fyne overlay positioned with Chart.DataPosition."
+		"segment is a custom Fyne overlay positioned with Chart.DataPosition. " +
+		"The legend can be placed on the right or the left of the plot."
 	return sectionView("Stacked bars", desc, controls, container.NewStack(chart, annotation))
 }

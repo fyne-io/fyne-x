@@ -337,6 +337,14 @@ func (plot *Chart) SetLegend(show bool) {
 	plot.Refresh()
 }
 
+// SetLegendPosition sets where the legend is placed. LegendRight and
+// LegendLeft reserve a column beside the chart, so the legend does not cover
+// the bars or lines.
+func (plot *Chart) SetLegendPosition(position LegendPosition) {
+	plot.options.legendPosition = position
+	plot.Refresh()
+}
+
 // CreateRenderer is a private method to Fyne which links this widget to its renderer.
 //
 // Implements: fyne.Widget

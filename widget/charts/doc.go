@@ -26,7 +26,8 @@
 //	})
 //
 // Bars can be stacked and horizontal, and category labels can span several lines
-// with '\n'. Slice and point labels, tooltips and custom overlays positioned with
-// Chart.DataPosition and Chart.DataRect complete the API. See the README of the
-// package for a screenshot of each chart type and the options table.
+// with '\n'. The legend can stay inside the plot or be placed in a column on the
+// left or right. Slice and point labels, tooltips and custom overlays positioned
+// with Chart.DataPosition and Chart.DataRect complete the API. See the README of
+// the package for a screenshot of each chart type and the options table.
 package charts

@@ -10,7 +10,11 @@ import (
 )
 
 func pieSection() fyne.CanvasObject {
-	chart := charts.NewPieChart(charts.WithTooltip(), charts.WithSliceLabels(true))
+	chart := charts.NewPieChart(
+		charts.WithTooltip(),
+		charts.WithSliceLabels(true),
+		charts.WithLegendPosition(charts.LegendRight),
+	)
 	chart.SetSlices(
 		charts.Slice{Name: "Chrome", Value: 34},
 		charts.Slice{Name: "Safari", Value: 18},
@@ -46,8 +50,20 @@ func pieSection() fyne.CanvasObject {
 	})
 	legend.SetChecked(true)
 
-	controls := container.NewHBox(widget.NewLabel("Colors"), palette, labels, legend)
+	legendPosition := widget.NewSelect([]string{"Right", "Left"}, func(value string) {
+		if value == "Left" {
+			chart.SetLegendPosition(charts.LegendLeft)
+			return
+		}
+		chart.SetLegendPosition(charts.LegendRight)
+	})
+	legendPosition.SetSelected("Right")
+
+	controls := container.NewHBox(widget.NewLabel("Colors"), palette, labels, legend,
+		widget.NewLabel("Legend side"), legendPosition)
 	desc := "Five slices with their names in the legend. The colors come from the " +
-		"theme by default, the scheme can be changed."
+		"theme by default, the scheme can be changed, and the legend can be placed " +
+		"on the right or the left. Slice labels shrink the pie to stay inside the " +
+		"chart when the window is reduced."
 	return sectionView("Pie chart", desc, controls, chart)
 }
