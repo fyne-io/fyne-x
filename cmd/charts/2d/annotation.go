@@ -11,7 +11,14 @@ import (
 	"fyne.io/x/fyne/widget/charts"
 )
 
-// pointAnnotation draws a label and an arrow pointing at one sample of a
+const (
+	annotationPadX   = 8
+	annotationPadY   = 5
+	annotationMargin = 4
+	annotationGap    = 16
+)
+
+// pointAnnotation draws a callout badge and a leader line to one sample of a
 // chart, using Fyne canvas objects stacked over the chart. The position comes
 // from Chart.DataPosition, so the annotation follows resizes and axis changes.
 type pointAnnotation struct {
@@ -38,8 +45,7 @@ func (a *pointAnnotation) CreateRenderer() fyne.WidgetRenderer {
 	r := &pointAnnotationRenderer{
 		a:     a,
 		shaft: canvas.NewLine(color.Transparent),
-		left:  canvas.NewLine(color.Transparent),
-		right: canvas.NewLine(color.Transparent),
+		bg:    canvas.NewRectangle(color.Transparent),
 		dot:   canvas.NewCircle(color.Transparent),
 		text:  canvas.NewText("", color.Transparent),
 	}
@@ -51,8 +57,7 @@ type pointAnnotationRenderer struct {
 	a *pointAnnotation
 
 	shaft *canvas.Line
-	left  *canvas.Line
-	right *canvas.Line
+	bg    *canvas.Rectangle
 	dot   *canvas.Circle
 	text  *canvas.Text
 }
@@ -64,51 +69,55 @@ func (r *pointAnnotationRenderer) Layout(size fyne.Size) {
 		return
 	}
 
-	accent := r.a.chart.Theme().Color(theme.ColorNamePrimary, fyne.CurrentApp().Settings().ThemeVariant())
+	th := r.a.chart.Theme()
+	variant := fyne.CurrentApp().Settings().ThemeVariant()
+	accent := th.Color(theme.ColorNamePrimary, variant)
+	cardColor := th.Color(theme.ColorNameMenuBackground, variant)
+	foreground := th.Color(theme.ColorNameForeground, variant)
+
 	r.text.Text = r.a.label
 	r.text.TextSize = theme.TextSize() - 2
 	r.text.TextStyle = fyne.TextStyle{Bold: true}
-	r.text.Color = accent
+	r.text.Color = foreground
 	textSize := r.text.MinSize()
 	r.text.Resize(textSize)
 
-	// Place the label near the point, preferring the space above it and
-	// moving it clear of the bars when the chart uses bar marks.
-	labelPos := r.placeLabel(point, textSize, size)
-	r.text.Move(labelPos)
+	labelSize := fyne.NewSize(textSize.Width+2*annotationPadX, textSize.Height+2*annotationPadY)
+	labelPos := r.placeLabel(point, labelSize, size)
+
+	r.bg.FillColor = cardColor
+	r.bg.StrokeColor = accent
+	r.bg.StrokeWidth = 1
+	r.bg.CornerRadius = 6
+	r.bg.Move(labelPos)
+	r.bg.Resize(labelSize)
+	r.bg.Show()
+
+	r.text.Move(labelPos.AddXY(annotationPadX, annotationPadY))
 	r.text.Show()
 
-	// Draw the marker and an arrow from the label edge to the point.
-	dotSize := float32(6)
+	// Draw the marker and a leader line from the nearest edge of the badge.
+	dotSize := float32(10)
 	r.dot.FillColor = accent
-	r.dot.StrokeColor = color.Transparent
+	r.dot.StrokeColor = cardColor
+	r.dot.StrokeWidth = 2
 	r.dot.Resize(fyne.NewSize(dotSize, dotSize))
 	r.dot.Move(point.AddXY(-dotSize/2, -dotSize/2))
 	r.dot.Show()
 
 	tail := fyne.NewPos(
-		clampFloat32(point.X, labelPos.X, labelPos.X+textSize.Width),
-		clampFloat32(point.Y, labelPos.Y, labelPos.Y+textSize.Height),
+		clampFloat32(point.X, labelPos.X, labelPos.X+labelSize.Width),
+		clampFloat32(point.Y, labelPos.Y, labelPos.Y+labelSize.Height),
 	)
 	dx, dy := float64(tail.X-point.X), float64(tail.Y-point.Y)
-	length := math.Hypot(dx, dy)
-	if length < 1 {
-		r.hideLines()
+	if math.Hypot(dx, dy) < 1 {
+		r.hideLine()
 	} else {
-		angle := math.Atan2(dy, dx)
-		head := math.Min(10, length*0.6)
-		spread := 0.5
-		leftEnd := fyne.NewPos(
-			point.X+float32(head*math.Cos(angle-spread)),
-			point.Y+float32(head*math.Sin(angle-spread)),
-		)
-		rightEnd := fyne.NewPos(
-			point.X+float32(head*math.Cos(angle+spread)),
-			point.Y+float32(head*math.Sin(angle+spread)),
-		)
-		r.setLine(r.shaft, point, tail, accent)
-		r.setLine(r.left, point, leftEnd, accent)
-		r.setLine(r.right, point, rightEnd, accent)
+		r.shaft.Position1 = point
+		r.shaft.Position2 = tail
+		r.shaft.StrokeColor = accent
+		r.shaft.StrokeWidth = 2
+		r.shaft.Show()
 	}
 	r.text.Refresh()
 }
@@ -142,21 +151,21 @@ func (r *pointAnnotationRenderer) barRects() []annotationBar {
 	return bars
 }
 
-// placeLabel finds a position for the label near the point without covering a
+// placeLabel finds a position for the badge near the point without covering a
 // bar when possible. It prefers the space above the point, then the sides of
 // the target bar, and only falls back to the space below.
-func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size fyne.Size) fyne.Position {
+func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, labelSize, size fyne.Size) fyne.Position {
 	const (
-		margin float32 = 4
-		gap    float32 = 20
+		margin float32 = annotationMargin
+		gap    float32 = annotationGap
 		barPad float32 = 2
 	)
 	bars := r.barRects()
-	maxX := size.Width - margin - textSize.Width
+	maxX := size.Width - margin - labelSize.Width
 	if maxX < margin {
 		maxX = margin
 	}
-	maxY := size.Height - margin - textSize.Height
+	maxY := size.Height - margin - labelSize.Height
 	if maxY < margin {
 		maxY = margin
 	}
@@ -165,7 +174,7 @@ func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size
 			return false
 		}
 		for _, bar := range bars {
-			if bar.overlaps(pos, textSize, barPad) {
+			if bar.overlaps(pos, labelSize, barPad) {
 				return false
 			}
 		}
@@ -177,19 +186,19 @@ func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size
 		return pos, valid(pos)
 	}
 
-	// try above the point, pushing the label above any bar it would cover
-	baseY := point.Y - textSize.Height - gap
+	// try above the point, pushing the badge above any bar it would cover
+	baseY := point.Y - labelSize.Height - gap
 	for _, x := range []float32{
-		clampFloat32(point.X-textSize.Width/2, margin, maxX),
+		clampFloat32(point.X-labelSize.Width/2, margin, maxX),
 		clampFloat32(point.X+gap, margin, maxX),
-		clampFloat32(point.X-gap-textSize.Width, margin, maxX),
+		clampFloat32(point.X-gap-labelSize.Width, margin, maxX),
 	} {
 		pos := fyne.NewPos(x, baseY)
 		for pos.Y >= margin {
 			moved := false
 			for _, bar := range bars {
-				if bar.overlaps(pos, textSize, barPad) {
-					if nextY := bar.pos.Y - textSize.Height - barPad; nextY < pos.Y {
+				if bar.overlaps(pos, labelSize, barPad) {
+					if nextY := bar.pos.Y - labelSize.Height - barPad; nextY < pos.Y {
 						pos.Y = nextY
 						moved = true
 					}
@@ -207,15 +216,13 @@ func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size
 	// try beside the target bar, which handles a stacked peak touching the top
 	// of the plot where there is no room above the point
 	if ownPos, ownSize, ok := r.a.chart.DataRect(r.a.series, r.a.index); ok {
-		// prefer placing the label below the top of the point so the arrow is
-		// angled instead of running along the top edge of the bar
 		ys := []float32{
 			clampFloat32(point.Y+gap, margin, maxY),
-			clampFloat32(point.Y-textSize.Height/2, margin, maxY),
-			clampFloat32(point.Y-textSize.Height-gap, margin, maxY),
+			clampFloat32(point.Y-labelSize.Height/2, margin, maxY),
+			clampFloat32(point.Y-labelSize.Height-gap, margin, maxY),
 		}
 		xs := []float32{
-			ownPos.X - gap - textSize.Width,
+			ownPos.X - gap - labelSize.Width,
 			ownPos.X + ownSize.Width + gap,
 		}
 		for _, y := range ys {
@@ -227,17 +234,17 @@ func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size
 		}
 	}
 
-	// otherwise try below the point, pushing the label under the bars
+	// otherwise try below the point, pushing the badge under the bars
 	for _, x := range []float32{
-		clampFloat32(point.X-textSize.Width/2, margin, maxX),
+		clampFloat32(point.X-labelSize.Width/2, margin, maxX),
 		clampFloat32(point.X+gap, margin, maxX),
-		clampFloat32(point.X-gap-textSize.Width, margin, maxX),
+		clampFloat32(point.X-gap-labelSize.Width, margin, maxX),
 	} {
 		pos := fyne.NewPos(x, point.Y+gap)
-		for pos.Y+textSize.Height <= size.Height-margin {
+		for pos.Y+labelSize.Height <= size.Height-margin {
 			moved := false
 			for _, bar := range bars {
-				if bar.overlaps(pos, textSize, barPad) {
+				if bar.overlaps(pos, labelSize, barPad) {
 					if nextY := bar.pos.Y + bar.size.Height + barPad; nextY > pos.Y {
 						pos.Y = nextY
 						moved = true
@@ -255,28 +262,19 @@ func (r *pointAnnotationRenderer) placeLabel(point fyne.Position, textSize, size
 
 	return fyne.NewPos(
 		clampFloat32(point.X+gap, margin, maxX),
-		clampFloat32(point.Y-textSize.Height-gap, margin, maxY),
+		clampFloat32(point.Y-labelSize.Height-gap, margin, maxY),
 	)
 }
 
-func (r *pointAnnotationRenderer) setLine(line *canvas.Line, from, to fyne.Position, col color.Color) {
-	line.Position1 = from
-	line.Position2 = to
-	line.StrokeColor = col
-	line.StrokeWidth = 1.5
-	line.Show()
-}
-
 func (r *pointAnnotationRenderer) hide() {
-	r.hideLines()
+	r.hideLine()
+	r.bg.Hide()
 	r.dot.Hide()
 	r.text.Hide()
 }
 
-func (r *pointAnnotationRenderer) hideLines() {
+func (r *pointAnnotationRenderer) hideLine() {
 	r.shaft.Hide()
-	r.left.Hide()
-	r.right.Hide()
 }
 
 func (r *pointAnnotationRenderer) MinSize() fyne.Size {
@@ -288,7 +286,7 @@ func (r *pointAnnotationRenderer) Refresh() {
 }
 
 func (r *pointAnnotationRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.shaft, r.left, r.right, r.dot, r.text}
+	return []fyne.CanvasObject{r.shaft, r.bg, r.text, r.dot}
 }
 
 func (r *pointAnnotationRenderer) Destroy() {}

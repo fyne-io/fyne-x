@@ -74,8 +74,9 @@ func stackedSection() fyne.CanvasObject {
 	)
 
 	desc := "Three series stacked vertically, with multi-line category labels. " +
-		"Uncheck Stacked to compare the grouped bars. The label above the highest " +
-		"segment is a custom Fyne overlay positioned with Chart.DataPosition. " +
-		"The legend can be placed on the right or the left of the plot."
+		"Uncheck Stacked to compare the grouped bars. The callout above the highest " +
+		"segment is a custom Fyne overlay positioned with Chart.DataPosition and " +
+		"kept clear of the bars with Chart.DataRect. The legend can be placed on " +
+		"the right or the left of the plot."
 	return sectionView("Stacked bars", desc, controls, container.NewStack(chart, annotation))
 }

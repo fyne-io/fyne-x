@@ -24,10 +24,10 @@ func TestPointAnnotationLayout(t *testing.T) {
 	if !ok {
 		t.Fatal("chart did not report the annotated point position")
 	}
-	if !renderer.text.Visible() || !renderer.dot.Visible() || !renderer.shaft.Visible() {
+	if !renderer.bg.Visible() || !renderer.text.Visible() || !renderer.dot.Visible() || !renderer.shaft.Visible() {
 		t.Fatal("annotation objects are hidden after layout")
 	}
-	want := point.AddXY(-3, -3)
+	want := point.AddXY(-5, -5)
 	if renderer.dot.Position() != want {
 		t.Errorf("annotation dot position = %v, want %v", renderer.dot.Position(), want)
 	}
@@ -53,10 +53,10 @@ func TestPointAnnotationAvoidsBars(t *testing.T) {
 		box.Resize(fyne.NewSize(960, 600))
 
 		renderer := test.WidgetRenderer(annotation).(*pointAnnotationRenderer)
-		if !renderer.text.Visible() {
+		if !renderer.bg.Visible() || !renderer.text.Visible() {
 			t.Fatalf("stacked=%v: annotation label is hidden", stacked)
 		}
-		labelPos, labelSize := renderer.text.Position(), renderer.text.Size()
+		labelPos, labelSize := renderer.bg.Position(), renderer.bg.Size()
 		if labelPos.X < 0 || labelPos.Y < 0 ||
 			labelPos.X+labelSize.Width > 960 || labelPos.Y+labelSize.Height > 600 {
 			t.Errorf("stacked=%v: annotation label at %v size %v is outside the chart",
