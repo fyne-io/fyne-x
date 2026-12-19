@@ -42,7 +42,9 @@ type Series struct {
 
 // Slice is one part of a pie chart.
 type Slice struct {
-	Name  string
+	Name string
+	// Value is expected to be positive. Non-positive slices are skipped when
+	// drawing but are still included in the slice label layout for now.
 	Value float64
 	Color color.Color
 }

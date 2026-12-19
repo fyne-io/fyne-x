@@ -11,9 +11,17 @@ import (
 // Scheme is an ordered list of colors used for chart series and pie slices.
 type Scheme []color.Color
 
-// ColorAt returns the color at index, wrapping around the scheme.
+// ColorAt returns the color at index, wrapping around the scheme. An empty
+// scheme returns a transparent color, and a negative index counts from the end.
 func (scheme Scheme) ColorAt(index int) color.Color {
-	return scheme[index%len(scheme)]
+	if len(scheme) == 0 {
+		return color.Transparent
+	}
+	index %= len(scheme)
+	if index < 0 {
+		index += len(scheme)
+	}
+	return scheme[index]
 }
 
 // RandomScheme returns a scheme of random colors. It is mostly useful to test a

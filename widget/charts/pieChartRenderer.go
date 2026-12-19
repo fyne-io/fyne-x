@@ -29,14 +29,15 @@ const (
 )
 
 type pieChartRenderer struct {
-	chart     *Chart
-	image     *canvas.Raster
-	overlay   *fyne.Container
-	legend    *chartLegend
-	labels    *fyne.Container
-	labelList []*sliceLabel
-	cache     rasterCache
-	size      fyne.Size
+	chart        *Chart
+	image        *canvas.Raster
+	overlay      *fyne.Container
+	legend       *chartLegend
+	labels       *fyne.Container
+	labelList    []*sliceLabel
+	labelMeasure []pieLabelMeasure
+	cache        rasterCache
+	size         fyne.Size
 }
 
 // sliceLabel is the label of one slice, with its two leader lines.
@@ -44,6 +45,13 @@ type sliceLabel struct {
 	line *canvas.Line
 	flat *canvas.Line
 	text *canvas.Text
+}
+
+// pieLabelMeasure caches the measured width of a slice label for a text size.
+type pieLabelMeasure struct {
+	text  string
+	size  float32
+	width float32
 }
 
 func newPieChartRenderer(chart *Chart) *pieChartRenderer {
@@ -117,6 +125,21 @@ func (p *pieChartRenderer) AtIndex(_, index int) *DataInfo {
 	return p.indexLocked(index)
 }
 
+// labelWidth returns the measured width of a slice label, reusing the cached
+// value when the text and size have not changed.
+func (p *pieChartRenderer) labelWidth(index int, label string, textSize float32) float64 {
+	for len(p.labelMeasure) <= index {
+		p.labelMeasure = append(p.labelMeasure, pieLabelMeasure{})
+	}
+	cached := &p.labelMeasure[index]
+	if cached.text != label || cached.size != textSize {
+		cached.text = label
+		cached.size = textSize
+		cached.width = fyne.MeasureText(label, textSize, fyne.TextStyle{}).Width
+	}
+	return float64(cached.width)
+}
+
 // pieGeometry returns the center and radius of the pie inside the given
 // drawing area, and whether the slice labels fit around it. When slice labels
 // do not fit, the radius falls back to the space without labels and the caller
@@ -132,6 +155,7 @@ func (p *pieChartRenderer) pieGeometry(size fyne.Size) (fyne.Position, float64, 
 		return center, baseRadius, false
 	}
 
+	// Non-positive slices are not skipped here yet; see Slice.Value.
 	values := p.values()
 	total := p.sum(values)
 	if len(values) == 0 || total == 0 {
@@ -148,7 +172,7 @@ func (p *pieChartRenderer) pieGeometry(size fyne.Size) (fyne.Position, float64, 
 		angle += sliceAngle
 
 		label := fmt.Sprintf("%s %.0f%%", names[i], value/total*100)
-		textWidth := float64(fyne.MeasureText(label, textSize, fyne.TextStyle{}).Width)
+		textWidth := p.labelWidth(i, label, textSize)
 		available := width/2 - labelOverhead - textWidth
 		if available <= 0 {
 			return center, baseRadius, false

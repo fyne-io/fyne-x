@@ -74,11 +74,18 @@ func animatedSection() fyne.CanvasObject {
 		last := start
 		status := start
 		frames := 0
+		resetRate := true
 		for {
 			if !running.Load() {
 				time.Sleep(20 * time.Millisecond)
 				last = time.Now()
+				resetRate = true
 				continue
+			}
+			if resetRate {
+				status = time.Now()
+				frames = 0
+				resetRate = false
 			}
 
 			frameStart := time.Now()
@@ -89,9 +96,18 @@ func animatedSection() fyne.CanvasObject {
 			}
 			t := frameStart.Sub(start).Seconds()
 
+			updated := false
 			fyne.DoAndWait(func() {
+				if !running.Load() {
+					return
+				}
+				app := fyne.CurrentApp()
+				if app == nil || app.Driver() == nil || app.Driver().CanvasForObject(chart) == nil {
+					return
+				}
 				eqLevels(levels, t, dt)
 				chart.SetBins(edges, levels)
+				updated = true
 
 				frames++
 				if elapsed := time.Since(status); elapsed >= time.Second {
@@ -101,6 +117,12 @@ func animatedSection() fyne.CanvasObject {
 					status = time.Now()
 				}
 			})
+			if !updated {
+				last = time.Now()
+				resetRate = true
+				time.Sleep(100 * time.Millisecond)
+				continue
+			}
 
 			interval := time.Second / time.Duration(targetFPS.Load())
 			if wait := interval - time.Since(frameStart); wait > 0 {

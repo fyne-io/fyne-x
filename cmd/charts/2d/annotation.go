@@ -136,6 +136,9 @@ func (b annotationBar) overlaps(pos fyne.Position, size fyne.Size, pad float32) 
 
 // barRects returns the rectangles of the bars of the chart, probing the series
 // index beyond Series() for the histogram bins.
+//
+// TODO: read the drawn bar rectangles in one pass instead of probing DataRect
+// for every series and index, which becomes quadratic with many bars.
 func (r *pointAnnotationRenderer) barRects() []annotationBar {
 	series := r.a.chart.Series()
 	var bars []annotationBar

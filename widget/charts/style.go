@@ -52,6 +52,9 @@ var curatedSeries = []color.NRGBA{
 // given base color. The first color is the base color itself, the next ones are
 // picked in the curated palette when their hue is far enough.
 func CategoricalScheme(base color.Color) Scheme {
+	if base == nil {
+		base = theme.Color(theme.ColorNamePrimary)
+	}
 	scheme := Scheme{base}
 	baseHue, _ := hueChroma(base)
 

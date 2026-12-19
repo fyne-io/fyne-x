@@ -1,6 +1,7 @@
 package charts
 
 import (
+	"image/color"
 	"math"
 	"strings"
 	"testing"
@@ -104,6 +105,27 @@ func TestAutoAxisKeepsDataBounds(t *testing.T) {
 			t.Errorf("Y tick %v is outside the automatic data range %v..%v", tick, minY, maxY)
 		}
 	}
+}
+
+func TestSchemeSafety(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	if got := (Scheme{}).ColorAt(0); got == nil {
+		t.Error("empty scheme ColorAt returned nil, want transparent")
+	}
+	scheme := Scheme{color.NRGBA{R: 0xff, A: 0xff}, color.NRGBA{B: 0xff, A: 0xff}}
+	if got := scheme.ColorAt(-1); got != scheme[1] {
+		t.Errorf("negative scheme index gave %v, want the last color %v", got, scheme[1])
+	}
+	if got := CategoricalScheme(nil); len(got) == 0 {
+		t.Error("CategoricalScheme(nil) returned an empty scheme")
+	}
+
+	chart := NewLineChart(WithScheme(Scheme{}))
+	chart.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
+	renderer := chart.CreateRenderer()
+	renderer.Layout(fyne.NewSize(400, 300))
 }
 
 func TestMinSize(t *testing.T) {

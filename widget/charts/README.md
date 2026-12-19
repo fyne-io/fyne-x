@@ -133,7 +133,9 @@ chart.SetSlices(
 line from the slice to the label. The pie shrinks when the chart is resized so
 the labels stay inside the chart, and they are hidden when there is not enough
 room. The legend is placed on the right by default and can be moved to the left
-with `WithLegendPosition(LegendLeft)`. The pie chart is separate from the
+with `WithLegendPosition(LegendLeft)`. Slice values are expected to be
+positive: zero or negative slices are not drawn but are still counted in the
+label layout for now, so avoid them. The pie chart is separate from the
 cartesian marks.
 
 ![Pie chart](img/pie.png)

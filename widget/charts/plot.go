@@ -46,7 +46,6 @@ type Chart struct {
 	series   []Series
 	slices   []Slice
 	bins     []bin
-	version  int
 	locker   *sync.Mutex
 	renderer fyne.WidgetRenderer
 
@@ -114,9 +113,8 @@ func (plot *Chart) SetSeries(series ...Series) {
 	}
 
 	plot.locker.Lock()
-	defer plot.locker.Unlock()
 	plot.series = append([]Series(nil), series...)
-	plot.version++
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -129,13 +127,14 @@ func (plot *Chart) AddSeries(series Series) {
 	}
 
 	plot.locker.Lock()
-	defer plot.locker.Unlock()
 	plot.series = append(plot.series, series)
-	plot.version++
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetSlices replaces the data of a pie chart.
+// Values are expected to be positive. Non-positive slices are not supported by
+// the slice label layout yet.
 func (plot *Chart) SetSlices(slices ...Slice) {
 	if plot.kind != Pie {
 		fyne.LogError("charts: SetSlices is only available for a pie chart", nil)
@@ -143,9 +142,8 @@ func (plot *Chart) SetSlices(slices ...Slice) {
 	}
 
 	plot.locker.Lock()
-	defer plot.locker.Unlock()
 	plot.slices = append([]Slice(nil), slices...)
-	plot.version++
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -157,9 +155,8 @@ func (plot *Chart) SetValues(values []float64) {
 	}
 
 	plot.locker.Lock()
-	defer plot.locker.Unlock()
 	plot.bins = computeBins(values, plot.options.bins)
-	plot.version++
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -176,12 +173,11 @@ func (plot *Chart) SetBins(edges, counts []float64) {
 	}
 
 	plot.locker.Lock()
-	defer plot.locker.Unlock()
 	plot.bins = make([]bin, len(counts))
 	for i, count := range counts {
 		plot.bins[i] = bin{from: edges[i], to: edges[i+1], count: count}
 	}
-	plot.version++
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -200,7 +196,9 @@ func (plot *Chart) SetStacked(stacked bool) {
 		fyne.LogError("charts: SetStacked is not available for a pie chart", nil)
 		return
 	}
+	plot.locker.Lock()
 	plot.options.stacked = stacked
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -211,7 +209,9 @@ func (plot *Chart) SetHorizontal(horizontal bool) {
 		fyne.LogError("charts: SetHorizontal is only available for bar and histogram charts", nil)
 		return
 	}
+	plot.locker.Lock()
 	plot.options.horizontal = horizontal
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -223,9 +223,8 @@ func (plot *Chart) SetCategories(labels ...string) {
 		return
 	}
 	plot.locker.Lock()
-	defer plot.locker.Unlock()
 	plot.options.categories = append([]string(nil), labels...)
-	plot.version++
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -239,16 +238,18 @@ func (plot *Chart) Slices() []Slice {
 // Clear removes the data of the chart.
 func (plot *Chart) Clear() {
 	plot.locker.Lock()
-	defer plot.locker.Unlock()
 	plot.series = nil
 	plot.slices = nil
 	plot.bins = nil
-	plot.version++
+	plot.locker.Unlock()
+	plot.Refresh()
 }
 
 // SetLineWidth sets the line width, and the gap between the bars.
 func (plot *Chart) SetLineWidth(width float32) {
+	plot.locker.Lock()
 	plot.options.lineWidth = width
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -256,7 +257,9 @@ func (plot *Chart) SetLineWidth(width float32) {
 // chart it is the horizontal value axis. A min greater than max is swapped, and
 // an empty range is widened by one.
 func (plot *Chart) SetYRange(min, max float64) {
+	plot.locker.Lock()
 	plot.options.fixedY = &fixedRange{min: min, max: max}
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -264,77 +267,100 @@ func (plot *Chart) SetYRange(min, max float64) {
 // (line, scatter and histogram). A min greater than max is swapped, and an
 // empty range is widened by one.
 func (plot *Chart) SetXRange(min, max float64) {
+	plot.locker.Lock()
 	plot.options.fixedX = &fixedRange{min: min, max: max}
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetMinSize sets the minimum size of the chart.
 func (plot *Chart) SetMinSize(width, height float32) {
+	plot.locker.Lock()
 	plot.options.minSize = fyne.NewSize(width, height)
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetPointRadius sets the radius of the scatter points.
 func (plot *Chart) SetPointRadius(radius float32) {
+	plot.locker.Lock()
 	plot.options.pointRadius = radius
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetFill fills or not the area below the line series.
 func (plot *Chart) SetFill(fill bool) {
+	plot.locker.Lock()
 	plot.options.fill = fill
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetScheme changes the color scheme used for the series and the pie slices.
 func (plot *Chart) SetScheme(scheme Scheme) {
+	plot.locker.Lock()
 	plot.options.scheme = scheme
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetTooltip shows or hides the tooltip under the pointer.
 func (plot *Chart) SetTooltip(show bool) {
+	plot.locker.Lock()
 	plot.options.tooltip = show
 	if !show {
-		if plot.tooltip != nil {
-			plot.tooltip.Hide()
+		tip := plot.tooltip
+		plot.locker.Unlock()
+		if tip != nil {
+			tip.Hide()
 		}
 		return
 	}
-
 	if plot.tooltip != nil {
+		plot.locker.Unlock()
 		return
 	}
 	plot.tooltip = newChartTooltip()
+	tip := plot.tooltip
 	if plot.renderer != nil {
 		if overlay, ok := plot.renderer.(Overlayable); ok {
-			overlay.Overlay().Add(plot.tooltip.Object())
-			plot.tooltip.SetRefreshTarget(overlay.Overlay())
+			overlay.Overlay().Add(tip.Object())
+			tip.SetRefreshTarget(overlay.Overlay())
 		}
 	}
+	plot.locker.Unlock()
 }
 
 // SetSliceLabels shows or hides the labels of the pie slices.
 func (plot *Chart) SetSliceLabels(show bool) {
+	plot.locker.Lock()
 	plot.options.sliceLabels = show
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetGrid shows or hides the grid and the zero axis.
 func (plot *Chart) SetGrid(show bool) {
+	plot.locker.Lock()
 	plot.options.grid = show
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetLabels shows or hides the value and category labels.
 func (plot *Chart) SetLabels(show bool) {
+	plot.locker.Lock()
 	plot.options.labels = show
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
 // SetLegend shows or hides the legend.
 func (plot *Chart) SetLegend(show bool) {
+	plot.locker.Lock()
 	plot.options.legend = show
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 
@@ -342,7 +368,9 @@ func (plot *Chart) SetLegend(show bool) {
 // LegendLeft reserve a column beside the chart, so the legend does not cover
 // the bars or lines.
 func (plot *Chart) SetLegendPosition(position LegendPosition) {
+	plot.locker.Lock()
 	plot.options.legendPosition = position
+	plot.locker.Unlock()
 	plot.Refresh()
 }
 

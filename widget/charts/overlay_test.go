@@ -460,6 +460,26 @@ func TestLegendPositions(t *testing.T) {
 	}
 }
 
+func TestClearRefreshesChart(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	chart := NewBarChart()
+	chart.SetSeries(Series{Samples: []Sample{{X: 0, Y: 4}}})
+	renderer := chart.CreateRenderer().(*cartesianRenderer)
+	renderer.Layout(fyne.NewSize(400, 300))
+	if len(renderer.records) == 0 {
+		t.Fatal("bar was not laid out")
+	}
+	chart.Clear()
+	if len(renderer.records) != 0 {
+		t.Errorf("Clear left %d bars in the renderer, want none", len(renderer.records))
+	}
+	if len(chart.Series()) != 0 {
+		t.Errorf("Clear left series: %+v", chart.Series())
+	}
+}
+
 func TestHistogramGapAndStackedOverlap(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
