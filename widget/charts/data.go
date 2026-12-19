@@ -18,6 +18,9 @@ type Series struct {
 	// Dashed draws an overlay as a dashed line. It is ignored for the main
 	// series.
 	Dashed bool
+	// LineWidth overrides WithLineWidth for this line or overlay series. Zero
+	// uses the chart line width.
+	LineWidth float32
 }
 
 // Slice is one part of a pie chart.

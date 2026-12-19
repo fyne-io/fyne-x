@@ -14,7 +14,13 @@ const (
 	chartMarginRight  = 12
 	chartMarginTop    = 10
 	chartMarginBottom = 24
+	chartSparkPadding = 6
 )
+
+// chartMargins holds the space kept around the plot area.
+type chartMargins struct {
+	left, right, top, bottom float32
+}
 
 // textMeasure is the cached size of a text, so the font is measured only when the
 // text or the size changes.
@@ -49,6 +55,7 @@ type chartChrome struct {
 	xLabels []*canvas.Text
 	zero    *canvas.Line
 	legend  *chartLegend
+	margins chartMargins
 
 	yMeasure []textMeasure
 	xMeasure []textMeasure
@@ -58,6 +65,10 @@ func newChrome(plot *canvas.Raster) *chartChrome {
 	c := &chartChrome{
 		box:  container.NewWithoutLayout(),
 		plot: plot,
+		margins: chartMargins{
+			left: chartMarginLeft, right: chartMarginRight,
+			top: chartMarginTop, bottom: chartMarginBottom,
+		},
 	}
 	if plot != nil {
 		c.box.Add(plot)
@@ -96,20 +107,52 @@ func newChrome(plot *canvas.Raster) *chartChrome {
 // plotRect returns the position and the size of the plot area, without the
 // margins used by the labels.
 func (c *chartChrome) plotRect(size fyne.Size) (fyne.Position, fyne.Size) {
-	width := size.Width - chartMarginLeft - chartMarginRight
-	height := size.Height - chartMarginTop - chartMarginBottom
+	width := size.Width - c.margins.left - c.margins.right
+	height := size.Height - c.margins.top - c.margins.bottom
 	if width < 1 {
 		width = 1
 	}
 	if height < 1 {
 		height = 1
 	}
-	return fyne.NewPos(chartMarginLeft, chartMarginTop), fyne.NewSize(width, height)
+	return fyne.NewPos(c.margins.left, c.margins.top), fyne.NewSize(width, height)
+}
+
+// layoutMargins computes the margins for the labels. When labels are hidden,
+// only a small padding is kept around the plot, for sparklines. Otherwise the
+// left margin fits the widest Y label.
+func (c *chartChrome) layoutMargins(options *options, yTicks []float64) {
+	if !options.labels {
+		c.margins = chartMargins{
+			left: chartSparkPadding, right: chartSparkPadding,
+			top: chartSparkPadding, bottom: chartSparkPadding,
+		}
+		return
+	}
+
+	textSize := theme.TextSize() - 3
+	widest := float32(0)
+	for i, tick := range yTicks {
+		if i >= len(c.yLabels) {
+			break
+		}
+		size := c.yMeasure[i].measure(c.yLabels[i], options.format(tick), textSize)
+		if size.Width > widest {
+			widest = size.Width
+		}
+	}
+	c.margins = chartMargins{
+		left:   widest + 14,
+		right:  chartMarginRight,
+		top:    chartMarginTop,
+		bottom: textSize + 13,
+	}
 }
 
 // layoutCategories places the grid and the labels of a chart where the X axis is
 // a list of items, like a line or a bar chart.
 func (c *chartChrome) layoutCategories(size fyne.Size, min, max float64, ticks []float64, options *options, pal palette) {
+	c.layoutMargins(options, ticks)
 	pos, plotSize := c.plotRect(size)
 	c.placePlot(pos, plotSize)
 	c.hideVertical()
@@ -137,6 +180,7 @@ func (c *chartChrome) layoutCategories(size fyne.Size, min, max float64, ticks [
 // layoutValues places the grid and the labels of a chart where both axes are
 // values, like a scatter chart.
 func (c *chartChrome) layoutValues(size fyne.Size, xMin, xMax, yMin, yMax float64, xTicks, yTicks []float64, options *options, pal palette) {
+	c.layoutMargins(options, yTicks)
 	pos, plotSize := c.plotRect(size)
 	c.placePlot(pos, plotSize)
 
@@ -171,7 +215,7 @@ func (c *chartChrome) layoutValues(size fyne.Size, xMin, xMax, yMin, yMax float6
 			label.Hide()
 			continue
 		}
-		c.placeLabel(label, &c.xMeasure[i], options.format(xTicks[i]), scaleX(xTicks[i]), pos.Y+plotSize.Height+6, pal.muted, textSize, alignCenter)
+		c.placeLabel(label, &c.xMeasure[i], options.formatX(xTicks[i]), scaleX(xTicks[i]), pos.Y+plotSize.Height+6, pal.muted, textSize, alignCenter)
 	}
 }
 

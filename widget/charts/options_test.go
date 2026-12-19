@@ -1,0 +1,191 @@
+package charts
+
+import (
+	"math"
+	"strings"
+	"testing"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/test"
+)
+
+func TestFixedRanges(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	chart := NewLineChart(WithYRange(0, 100), WithXRange(0, 100))
+	chart.SetSeries(Series{Samples: []Sample{{X: 50, Y: 50}}})
+
+	renderer := newLineChartRenderer(chart)
+	renderer.Layout(fyne.NewSize(400, 300))
+	info := renderer.AtIndex(0, 0)
+	if info == nil {
+		t.Fatal("AtIndex returned nil")
+	}
+	pos, plotSize := renderer.chrome.plotRect(renderer.size)
+	center := fyne.NewPos(pos.X+plotSize.Width/2, pos.Y+plotSize.Height/2)
+	if math.Abs(float64(info.Position.X-center.X)) > 1 || math.Abs(float64(info.Position.Y-center.Y)) > 1 {
+		t.Errorf("sample position = %v, want plot center %v", info.Position, center)
+	}
+
+	minX, maxX, xTicks := chart.options.xAxis(chart.drawSeries(), 4)
+	if minX != 0 || maxX != 100 {
+		t.Errorf("X range = %v..%v, want 0..100", minX, maxX)
+	}
+	for _, tick := range xTicks {
+		if tick < 0 || tick > 100 {
+			t.Errorf("X tick %v is outside the fixed range", tick)
+		}
+	}
+	minY, maxY, yTicks := chart.options.yAxis(chart.drawSeries(), true, 4)
+	if minY != 0 || maxY != 100 {
+		t.Errorf("Y range = %v..%v, want 0..100", minY, maxY)
+	}
+	for _, tick := range yTicks {
+		if tick < 0 || tick > 100 {
+			t.Errorf("Y tick %v is outside the fixed range", tick)
+		}
+	}
+
+	chart.SetYRange(10, 20)
+	chart.SetXRange(20, 30)
+	if minX, maxX, _ := chart.options.xAxis(chart.drawSeries(), 4); minX != 20 || maxX != 30 {
+		t.Errorf("SetXRange gave %v..%v, want 20..30", minX, maxX)
+	}
+	if minY, maxY, _ := chart.options.yAxis(chart.drawSeries(), true, 4); minY != 10 || maxY != 20 {
+		t.Errorf("SetYRange gave %v..%v, want 10..20", minY, maxY)
+	}
+}
+
+func TestMinSize(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	for _, chart := range []*Chart{
+		NewLineChart(),
+		NewBarChart(),
+		NewHistogramChart(),
+		NewScatterChart(),
+		NewPieChart(),
+	} {
+		if got := chart.CreateRenderer().MinSize(); got != fyne.NewSize(320, 200) {
+			t.Errorf("%T default MinSize = %v, want 320x200", chart, got)
+		}
+		chart.SetMinSize(500, 300)
+		if got := chart.CreateRenderer().MinSize(); got != fyne.NewSize(500, 300) {
+			t.Errorf("%T SetMinSize gave %v, want 500x300", chart, got)
+		}
+	}
+
+	chart := NewLineChart(WithMinSize(640, 360))
+	if got := chart.CreateRenderer().MinSize(); got != fyne.NewSize(640, 360) {
+		t.Errorf("WithMinSize gave %v, want 640x360", got)
+	}
+}
+
+func TestDynamicMargins(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	sparkline := NewLineChart(WithLabels(false))
+	sparkline.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
+	renderer := newLineChartRenderer(sparkline)
+	size := fyne.NewSize(300, 200)
+	renderer.Layout(size)
+	pos, plotSize := renderer.chrome.plotRect(size)
+	if pos != fyne.NewPos(chartSparkPadding, chartSparkPadding) {
+		t.Errorf("plot position without labels = %v, want %v", pos, fyne.NewPos(chartSparkPadding, chartSparkPadding))
+	}
+	wantSize := fyne.NewSize(size.Width-2*chartSparkPadding, size.Height-2*chartSparkPadding)
+	if plotSize != wantSize {
+		t.Errorf("plot size without labels = %v, want %v", plotSize, wantSize)
+	}
+
+	short := NewLineChart(WithYFormat(func(float64) string { return "1" }))
+	short.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
+	shortRenderer := newLineChartRenderer(short)
+	shortRenderer.Layout(size)
+
+	long := NewLineChart(WithYFormat(func(float64) string { return "3.0 MB/s" }))
+	long.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
+	longRenderer := newLineChartRenderer(long)
+	longRenderer.Layout(size)
+
+	if longRenderer.chrome.margins.left <= shortRenderer.chrome.margins.left {
+		t.Errorf("left margin with long Y labels = %v, want more than %v",
+			longRenderer.chrome.margins.left, shortRenderer.chrome.margins.left)
+	}
+	widest := float32(0)
+	for i := range longRenderer.chrome.yLabels {
+		if !longRenderer.chrome.yLabels[i].Visible() {
+			continue
+		}
+		if width := longRenderer.chrome.yMeasure[i].size.Width; width > widest {
+			widest = width
+		}
+	}
+	if want := widest + 14; longRenderer.chrome.margins.left != want {
+		t.Errorf("left margin with long Y labels = %v, want %v", longRenderer.chrome.margins.left, want)
+	}
+}
+
+func TestSeparateFormatters(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	chart := NewScatterChart(
+		WithXFormat(func(value float64) string { return "X:" + formatValue(value) }),
+		WithYFormat(func(value float64) string { return "Y:" + formatValue(value) }),
+	)
+	chart.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 10, Y: 10}}})
+	renderer := newScatterRenderer(chart)
+	renderer.Layout(fyne.NewSize(600, 400))
+
+	xLabels := 0
+	for _, label := range renderer.chrome.xLabels {
+		if !label.Visible() {
+			continue
+		}
+		xLabels++
+		if !strings.HasPrefix(label.Text, "X:") {
+			t.Errorf("X label = %q, want the X format", label.Text)
+		}
+	}
+	yLabels := 0
+	for _, label := range renderer.chrome.yLabels {
+		if !label.Visible() {
+			continue
+		}
+		yLabels++
+		if !strings.HasPrefix(label.Text, "Y:") {
+			t.Errorf("Y label = %q, want the Y format", label.Text)
+		}
+	}
+	if xLabels == 0 || yLabels == 0 {
+		t.Errorf("formatted labels: %d X labels and %d Y labels, want both", xLabels, yLabels)
+	}
+}
+
+func TestSeriesLineWidth(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+
+	chart := NewLineChart(WithLineWidth(2))
+	chart.SetSeries(Series{Name: "Main", Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
+	chart.SetOverlay(Series{
+		Name:      "Wide",
+		LineWidth: 5,
+		Samples:   []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}},
+	})
+	renderer := newLineChartRenderer(chart)
+	renderer.Layout(fyne.NewSize(400, 200))
+	if len(renderer.lines.lines) == 0 {
+		t.Fatal("overlay line was not created")
+	}
+	if got := renderer.lines.lines[0].StrokeWidth; got != 5 {
+		t.Errorf("overlay line width = %v, want 5", got)
+	}
+	if got := lineWidthFor(Series{}, 2); got != 2 {
+		t.Errorf("default line width = %v, want 2", got)
+	}
+}

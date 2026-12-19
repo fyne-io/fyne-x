@@ -196,7 +196,11 @@ func (p *pieChartRenderer) Layout(size fyne.Size) {
 
 func (p *pieChartRenderer) layoutSize(size fyne.Size) {
 	pal := p.palette()
-	legendSize := p.legend.layout(p.names(), p.colors(pal), pal.foreground)
+	names := p.names()
+	if !p.chart.options.legend {
+		names = nil
+	}
+	legendSize := p.legend.layout(names, p.colors(pal), pal.foreground)
 	p.legend.box.Resize(legendSize)
 
 	legendWidth := float32(0)
@@ -215,7 +219,7 @@ func (p *pieChartRenderer) layoutSize(size fyne.Size) {
 }
 
 func (p *pieChartRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(320, 200)
+	return p.chart.options.minSize
 }
 
 func (p *pieChartRenderer) Refresh() {
@@ -399,31 +403,64 @@ func (p *pieChartRenderer) raster(w, h int) image.Image {
 	scanner := p.cache.scannerFor(w, h)
 	scanner.SetColor(color.Transparent)
 
-	var angle float64
 	cx, cy := float64(w)/2, float64(h)/2
 	r := (math.Min(float64(w), float64(h)) / 2) - float64(p.chart.options.lineWidth)*2
 	px, py := cx, cy-r
 
 	filler := createFiller(scanner)
+	start := 0.0
 	for i, value := range values {
+		if value <= 0 {
+			continue
+		}
+		sliceAngle := p.getAngle(total, value)
+		end := start + sliceAngle
 		filler.SetColor(colors[i])
-		angle += p.getAngle(total, value)
-		px, py = p.piePart(cx, cy, px, py, r, angle, filler)
+		if isFullCircle(sliceAngle) {
+			p.drawFullCircle(cx, cy, r, filler)
+			px, py = cx, cy-r
+		} else {
+			px, py = p.piePart(cx, cy, px, py, r, end, filler)
+		}
+		start = end
 	}
 
 	if p.chart.options.lineWidth > 0 {
 		stroker := rasterx.NewStroker(w, h, scanner)
 		stroker.SetStroke(fixed.Int26_6(64*float64(p.chart.options.lineWidth*scaling(p.image))), 64, nil, nil, nil, rasterx.ArcClip)
 		px, py = cx, cy-r
-		angle = 0.0
+		start = 0.0
 		for _, value := range values {
-			angle += p.getAngle(total, value)
+			if value <= 0 {
+				continue
+			}
+			sliceAngle := p.getAngle(total, value)
+			end := start + sliceAngle
 			stroker.SetColor(separator)
-			px, py = p.piePart(cx, cy, px, py, r, angle, stroker)
+			if isFullCircle(sliceAngle) {
+				p.drawFullCircle(cx, cy, r, stroker)
+				px, py = cx, cy-r
+			} else {
+				px, py = p.piePart(cx, cy, px, py, r, end, stroker)
+			}
+			start = end
 		}
 	}
 
 	return p.cache.image()
+}
+
+// isFullCircle reports whether a slice covers the whole pie.
+func isFullCircle(sliceAngle float64) bool {
+	return sliceAngle >= 360-1e-6
+}
+
+// drawFullCircle draws a whole disc or its outline, because an arc from a point
+// to itself has no sweep.
+func (p *pieChartRenderer) drawFullCircle(cx, cy, r float64, ra rasterx.Adder) {
+	rasterx.AddCircle(cx, cy, r, ra)
+	ra.(rasterx.Scanner).Draw()
+	ra.(rasterx.Scanner).Clear()
 }
 
 func (p *pieChartRenderer) piePart(cx, cy, fx, fy, r, angle float64, ra rasterx.Adder) (float64, float64) {

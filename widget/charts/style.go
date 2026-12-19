@@ -229,9 +229,82 @@ func xRange(series []Series) (min, max float64) {
 	return min, max
 }
 
-// axisFor returns the y range and the ticks of the series.
-func axisFor(series []Series, count int) (min, max float64, ticks []float64) {
-	min, max = yRange(series, true)
+// lineWidthFor returns the line width of a series, or the chart default.
+func lineWidthFor(series Series, fallback float32) float32 {
+	if series.LineWidth > 0 {
+		return series.LineWidth
+	}
+	return fallback
+}
+
+// maxLineWidth returns the widest line width of the series, or the chart
+// default, so the drawing padding fits every line.
+func maxLineWidth(series []Series, fallback float32) float32 {
+	width := fallback
+	for _, s := range series {
+		if s.LineWidth > width {
+			width = s.LineWidth
+		}
+	}
+	return width
+}
+
+// bounds returns the fixed range, normalised so min < max.
+func (r *fixedRange) bounds() (min, max float64) {
+	if r == nil {
+		return 0, 1
+	}
+	min, max = r.min, r.max
+	if max < min {
+		min, max = max, min
+	}
+	if max == min {
+		max = min + 1
+	}
+	return min, max
+}
+
+// fixedAxis returns a fixed range with the grid ticks that fit inside it.
+func fixedAxis(r *fixedRange, count int) (min, max float64, ticks []float64) {
+	min, max = r.bounds()
+	all := niceTicks(min, max, count)
+	ticks = make([]float64, 0, len(all))
+	for _, tick := range all {
+		if tick < min-1e-9 || tick > max+1e-9 {
+			continue
+		}
+		ticks = append(ticks, tick)
+	}
+	if len(ticks) < 2 {
+		ticks = []float64{min, max}
+	}
+	return min, max, ticks
+}
+
+// xBounds returns the displayed X range of numeric X charts.
+func (o *options) xBounds(series []Series) (min, max float64) {
+	if o.fixedX != nil {
+		return o.fixedX.bounds()
+	}
+	return xRange(series)
+}
+
+// xAxis returns the displayed X range and the ticks of numeric X charts.
+func (o *options) xAxis(series []Series, count int) (min, max float64, ticks []float64) {
+	if o.fixedX != nil {
+		return fixedAxis(o.fixedX, count)
+	}
+	min, max = xRange(series)
+	return axisRange(min, max, count)
+}
+
+// yAxis returns the displayed Y range and the ticks of the series. The zero is
+// included when origin is true, unless a fixed range is set.
+func (o *options) yAxis(series []Series, origin bool, count int) (min, max float64, ticks []float64) {
+	if o.fixedY != nil {
+		return fixedAxis(o.fixedY, count)
+	}
+	min, max = yRange(series, origin)
 	return axisRange(min, max, count)
 }
 
@@ -245,10 +318,20 @@ func axisRange(min, max float64, count int) (roundedMin, roundedMax float64, tic
 	return min, max, ticks
 }
 
-// format formats a value with the YFormat function, or with the default format.
+// format formats a Y value with the Y format function, or with the default
+// format.
 func (o *options) format(value float64) string {
 	if o.yFormat != nil {
 		return o.yFormat(value)
+	}
+	return formatValue(value)
+}
+
+// formatX formats an X value with the X format function, or with the default
+// format.
+func (o *options) formatX(value float64) string {
+	if o.xFormat != nil {
+		return o.xFormat(value)
 	}
 	return formatValue(value)
 }

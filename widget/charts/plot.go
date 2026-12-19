@@ -267,6 +267,27 @@ func (plot *Chart) SetLineWidth(width float32) {
 	plot.Refresh()
 }
 
+// SetYRange sets the displayed Y range. A min greater than max is swapped, and
+// an empty range is widened by one.
+func (plot *Chart) SetYRange(min, max float64) {
+	plot.options.fixedY = &fixedRange{min: min, max: max}
+	plot.Refresh()
+}
+
+// SetXRange sets the displayed X range of the charts with numeric X values
+// (line and scatter). A min greater than max is swapped, and an empty range is
+// widened by one.
+func (plot *Chart) SetXRange(min, max float64) {
+	plot.options.fixedX = &fixedRange{min: min, max: max}
+	plot.Refresh()
+}
+
+// SetMinSize sets the minimum size of the chart.
+func (plot *Chart) SetMinSize(width, height float32) {
+	plot.options.minSize = fyne.NewSize(width, height)
+	plot.Refresh()
+}
+
 // SetPointRadius sets the radius of the scatter points.
 func (plot *Chart) SetPointRadius(radius float32) {
 	plot.options.pointRadius = radius

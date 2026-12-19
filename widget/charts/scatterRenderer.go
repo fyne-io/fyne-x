@@ -51,7 +51,7 @@ func (s *scatterRenderer) Layout(size fyne.Size) {
 }
 
 func (s *scatterRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(320, 200)
+	return s.chart.options.minSize
 }
 
 func (s *scatterRenderer) Objects() []fyne.CanvasObject {
@@ -76,10 +76,8 @@ func (s *scatterRenderer) AtIndex(dataline, index int) *DataInfo {
 
 	pos, size := s.chrome.plotRect(s.size)
 	all := s.chart.drawSeries()
-	rawMinX, rawMaxX := xRange(all)
-	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
-	rawMinY, rawMaxY := yRange(all, false)
-	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+	minX, maxX, _ := s.chart.options.xAxis(all, 4)
+	minY, maxY, _ := s.chart.options.yAxis(all, false, 4)
 	sample := samples[index]
 
 	return &DataInfo{
@@ -105,10 +103,8 @@ func (s *scatterRenderer) AtPointer(event fyne.PointEvent) []DataInfo {
 	}
 
 	all := s.chart.drawSeries()
-	rawMinX, rawMaxX := xRange(all)
-	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
-	rawMinY, rawMaxY := yRange(all, false)
-	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+	minX, maxX, _ := s.chart.options.xAxis(all, 4)
+	minY, maxY, _ := s.chart.options.yAxis(all, false, 4)
 
 	best := DataInfo{}
 	bestDistance := float32(math.MaxFloat32)
@@ -179,10 +175,8 @@ func (s *scatterRenderer) layoutSize(size fyne.Size) {
 	pal := s.palette()
 
 	all := s.chart.drawSeries()
-	minX, maxX := xRange(all)
-	minY, maxY := yRange(all, false)
-	minX, maxX, xTicks := axisRange(minX, maxX, 4)
-	minY, maxY, yTicks := axisRange(minY, maxY, 4)
+	minX, maxX, xTicks := s.chart.options.xAxis(all, 4)
+	minY, maxY, yTicks := s.chart.options.yAxis(all, false, 4)
 
 	s.chrome.layoutValues(size, minX, maxX, minY, maxY, xTicks, yTicks, &s.chart.options, pal)
 
@@ -237,10 +231,8 @@ func (s *scatterRenderer) palette() palette {
 func (s *scatterRenderer) layoutOverlays(pal palette) {
 	pos, size := s.chrome.plotRect(s.size)
 	all := s.chart.drawSeries()
-	rawMinX, rawMaxX := xRange(all)
-	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
-	rawMinY, rawMaxY := yRange(all, false)
-	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+	minX, maxX, _ := s.chart.options.xAxis(all, 4)
+	minY, maxY, _ := s.chart.options.yAxis(all, false, 4)
 
 	mapper := func(sample Sample) fyne.Position {
 		return s.dataPosition(sample, pos, size, minX, maxX, minY, maxY)
@@ -268,10 +260,8 @@ func (s *scatterRenderer) raster(w, h int) image.Image {
 	pal := s.palette()
 	colors := s.colors(pal)
 
-	rawMinX, rawMaxX := xRange(all)
-	minX, maxX, _ := axisRange(rawMinX, rawMaxX, 4)
-	rawMinY, rawMaxY := yRange(all, false)
-	minY, maxY, _ := axisRange(rawMinY, rawMaxY, 4)
+	minX, maxX, _ := s.chart.options.xAxis(all, 4)
+	minY, maxY, _ := s.chart.options.yAxis(all, false, 4)
 	spanX, spanY := maxX-minX, maxY-minY
 	if spanX == 0 {
 		spanX = 1

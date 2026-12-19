@@ -79,14 +79,14 @@ func (b *barChartRenderer) labels(series []Series, categories []float64) []strin
 	if b.chart.kind == Histogram {
 		labels := make([]string, len(b.chart.bins))
 		for i, bin := range b.chart.bins {
-			labels[i] = formatValue(bin.from)
+			labels[i] = b.chart.options.formatX(bin.from)
 		}
 		return labels
 	}
 
 	labels := make([]string, len(categories))
 	for i, category := range categories {
-		labels[i] = formatValue(category)
+		labels[i] = b.chart.options.formatX(category)
 	}
 	return labels
 }
@@ -145,7 +145,7 @@ func (b *barChartRenderer) Layout(size fyne.Size) {
 }
 
 func (b *barChartRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(320, 200)
+	return b.chart.options.minSize
 }
 
 func (b *barChartRenderer) Objects() []fyne.CanvasObject {
@@ -171,7 +171,7 @@ func (b *barChartRenderer) layoutSize(size fyne.Size) {
 	series := b.data()
 	categories := b.categories(series)
 
-	minY, maxY, ticks := axisFor(b.allData(), 4)
+	minY, maxY, ticks := b.chart.options.yAxis(b.allData(), true, 4)
 	options := b.chart.options
 	options.xLabels = b.labels(series, categories)
 	b.chrome.layoutCategories(size, minY, maxY, ticks, &options, pal)
@@ -344,7 +344,7 @@ func (b *barChartRenderer) legendColors(pal palette) []color.Color {
 // layoutOverlays places the overlay lines above the bars.
 func (b *barChartRenderer) layoutOverlays(pal palette) {
 	pos, plotSize := b.chrome.plotRect(b.size)
-	minY, maxY, _ := axisFor(b.allData(), 4)
+	minY, maxY, _ := b.chart.options.yAxis(b.allData(), true, 4)
 	spanY := maxY - minY
 	if spanY == 0 {
 		spanY = 1

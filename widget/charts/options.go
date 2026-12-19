@@ -1,9 +1,18 @@
 package charts
 
-import "image/color"
+import (
+	"image/color"
+
+	"fyne.io/fyne/v2"
+)
 
 // Option configures a chart at creation.
 type Option func(*options)
+
+// fixedRange is a range set explicitly by the caller.
+type fixedRange struct {
+	min, max float64
+}
 
 // options holds the settings of a chart.
 type options struct {
@@ -19,6 +28,10 @@ type options struct {
 	pointRadius  float32
 	barWidth     float32
 	yFormat      func(float64) string
+	xFormat      func(float64) string
+	fixedX       *fixedRange
+	fixedY       *fixedRange
+	minSize      fyne.Size
 	bins         int
 	sliceLabels  bool
 	overlays     []Series
@@ -36,6 +49,7 @@ func defaultOptions() options {
 		legend:       true,
 		cornerRadius: 4,
 		pointRadius:  4,
+		minSize:      fyne.NewSize(320, 200),
 		bins:         12,
 	}
 }
@@ -97,9 +111,32 @@ func WithBarWidth(width float32) Option {
 	return func(o *options) { o.barWidth = width }
 }
 
-// WithYFormat sets the function used to format the value labels.
+// WithYFormat sets the function used to format the Y value labels.
 func WithYFormat(format func(float64) string) Option {
 	return func(o *options) { o.yFormat = format }
+}
+
+// WithXFormat sets the function used to format the X value labels.
+func WithXFormat(format func(float64) string) Option {
+	return func(o *options) { o.xFormat = format }
+}
+
+// WithYRange sets the displayed Y range. Without it, the range is computed from
+// the data. A min greater than max is swapped, and an empty range is widened by
+// one.
+func WithYRange(min, max float64) Option {
+	return func(o *options) { o.fixedY = &fixedRange{min: min, max: max} }
+}
+
+// WithXRange sets the displayed X range of the charts with numeric X values
+// (line and scatter). Without it, the range is computed from the data.
+func WithXRange(min, max float64) Option {
+	return func(o *options) { o.fixedX = &fixedRange{min: min, max: max} }
+}
+
+// WithMinSize sets the minimum size of the chart.
+func WithMinSize(width, height float32) Option {
+	return func(o *options) { o.minSize = fyne.NewSize(width, height) }
 }
 
 // WithOverlay sets the overlay series of the chart. The overlays are drawn as

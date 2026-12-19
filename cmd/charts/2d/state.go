@@ -13,6 +13,7 @@ func stateSection() fyne.CanvasObject {
 
 - line, bar, histogram, pie and scatter charts
 - axes, grid, value labels, zero axis and legend
+- fixed ranges, custom formatters and minimum sizes
 - colors read from the theme, at each draw
 - several series for line, bar and scatter
 - pie slices with names and a legend
@@ -21,7 +22,6 @@ func stateSection() fyne.CanvasObject {
 
 ## Missing
 
-- animations between two data sets
-- tests`
+- animations between two data sets`
 	return container.NewVScroll(widget.NewRichTextFromMarkdown(text))
 }

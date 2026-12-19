@@ -51,8 +51,9 @@ func (l *lineChartRenderer) AtIndex(dataline, index int) *DataInfo {
 	}
 
 	pos, size := l.chrome.plotRect(l.size)
-	minY, maxY, _ := axisFor(l.chart.drawSeries(), 4)
-	minX, maxX := xRange(l.chart.drawSeries())
+	all := l.chart.drawSeries()
+	minY, maxY, _ := l.chart.options.yAxis(all, true, 4)
+	minX, maxX := l.chart.options.xBounds(all)
 
 	return &DataInfo{
 		Value:  float32(samples[index].Y),
@@ -79,8 +80,9 @@ func (l *lineChartRenderer) AtPointer(event fyne.PointEvent) []DataInfo {
 		return nil
 	}
 
-	minX, maxX := xRange(l.chart.drawSeries())
-	minY, maxY, _ := axisFor(l.chart.drawSeries(), 4)
+	all := l.chart.drawSeries()
+	minX, maxX := l.chart.options.xBounds(all)
+	minY, maxY, _ := l.chart.options.yAxis(all, true, 4)
 	spanX, spanY := maxX-minX, maxY-minY
 	if spanX == 0 {
 		spanX = 1
@@ -138,7 +140,7 @@ func (l *lineChartRenderer) Destroy() {}
 func (l *lineChartRenderer) Layout(size fyne.Size) {
 	l.size = size
 	pal := l.palette()
-	minY, maxY, ticks := axisFor(l.chart.drawSeries(), 4)
+	minY, maxY, ticks := l.chart.options.yAxis(l.chart.drawSeries(), true, 4)
 	l.chrome.layoutCategories(size, minY, maxY, ticks, &l.chart.options, pal)
 	pos, plotSize := l.chrome.plotRect(size)
 	l.chrome.layoutLegend(pos, plotSize, &l.chart.options, l.names(), l.colors(pal), pal.foreground)
@@ -150,7 +152,7 @@ func (l *lineChartRenderer) Layout(size fyne.Size) {
 }
 
 func (l *lineChartRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(320, 200)
+	return l.chart.options.minSize
 }
 
 func (l *lineChartRenderer) Objects() []fyne.CanvasObject {
@@ -166,7 +168,7 @@ func (l *lineChartRenderer) Refresh() {
 		return
 	}
 	pal := l.palette()
-	minY, maxY, ticks := axisFor(l.chart.drawSeries(), 4)
+	minY, maxY, ticks := l.chart.options.yAxis(l.chart.drawSeries(), true, 4)
 	l.chrome.layoutCategories(l.size, minY, maxY, ticks, &l.chart.options, pal)
 	pos, plotSize := l.chrome.plotRect(l.size)
 	l.chrome.layoutLegend(pos, plotSize, &l.chart.options, l.names(), l.colors(pal), pal.foreground)
@@ -222,8 +224,8 @@ func (l *lineChartRenderer) names() []string {
 func (l *lineChartRenderer) layoutOverlays(pal palette) {
 	pos, plotSize := l.chrome.plotRect(l.size)
 	all := l.chart.drawSeries()
-	minX, maxX := xRange(all)
-	minY, maxY, _ := axisFor(all, 4)
+	minX, maxX := l.chart.options.xBounds(all)
+	minY, maxY, _ := l.chart.options.yAxis(all, true, 4)
 	spanX, spanY := maxX-minX, maxY-minY
 	if spanX == 0 {
 		spanX = 1
@@ -232,7 +234,7 @@ func (l *lineChartRenderer) layoutOverlays(pal palette) {
 		spanY = 1
 	}
 
-	pad := float64(l.chart.options.lineWidth)/2 + 1
+	pad := float64(maxLineWidth(all, l.chart.options.lineWidth))/2 + 1
 	mapper := func(sample Sample) fyne.Position {
 		return fyne.NewPos(
 			pos.X+float32(pad+(sample.X-minX)/spanX*(float64(plotSize.Width)-2*pad)),
@@ -264,8 +266,8 @@ func (l *lineChartRenderer) raster(w, h int) image.Image {
 
 	pal := l.palette()
 	colors := l.colors(pal)
-	minY, maxY, _ := axisFor(l.chart.drawSeries(), 4)
-	minX, maxX := xRange(l.chart.drawSeries())
+	minY, maxY, _ := l.chart.options.yAxis(all, true, 4)
+	minX, maxX := l.chart.options.xBounds(all)
 	spanY, spanX := maxY-minY, maxX-minX
 	if spanY == 0 {
 		spanY = 1
@@ -274,7 +276,8 @@ func (l *lineChartRenderer) raster(w, h int) image.Image {
 		spanX = 1
 	}
 
-	lineWidth := float64(l.chart.options.lineWidth) * float64(scaling(l.image))
+	scale := float64(scaling(l.image))
+	lineWidth := float64(maxLineWidth(all, l.chart.options.lineWidth)) * scale
 	pad := lineWidth/2 + 1
 	scanner := l.cache.scannerFor(w, h)
 
@@ -307,7 +310,7 @@ func (l *lineChartRenderer) raster(w, h int) image.Image {
 		stroke := createStroker(scanner)
 		stroke.SetColor(color)
 		stroke.SetStroke(
-			fixed.Int26_6(64*lineWidth),
+			fixed.Int26_6(64*float64(lineWidthFor(series, l.chart.options.lineWidth))*scale),
 			1,
 			rasterx.QuadraticCap,
 			rasterx.QuadraticCap,

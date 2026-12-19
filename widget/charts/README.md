@@ -78,7 +78,8 @@ of the overlay is a value, so a vertical mean line or a curve over the bins line
 up with the bars. On a bar chart the X is interpolated between the categories.
 Overlays are available on line, bar, scatter and histogram charts. They are
 drawn as line segments, so keep them sparse: a mean line, or a curve sampled at a
-few dozen points.
+few dozen points. Set `Series.LineWidth` to give a line or an overlay its own
+width; zero uses `WithLineWidth`.
 
 ![Histogram with a mean line and a fitted curve](img/overlay.png)
 
@@ -126,7 +127,11 @@ chart.SetSeries(
 | `WithPointRadius` | 4 | Radius of the scatter points |
 | `WithBarWidth` | auto | Bar width, as a fraction of the category slot |
 | `WithBins` | 12 | Number of bins of a histogram |
-| `WithYFormat` | compact | Format of the value labels |
+| `WithYFormat` | compact | Format of the Y value labels |
+| `WithXFormat` | compact | Format of the X value labels |
+| `WithYRange` | auto | Displayed Y range |
+| `WithXRange` | auto | Displayed X range of line and scatter charts |
+| `WithMinSize` | 320x200 | Minimum size of the chart |
 | `WithScheme` | theme | Colors of the series and of the slices |
 | `WithLineColor` | theme | Color of the first line |
 | `WithSliceLabels` | false | Name and percentage around a pie chart |
@@ -150,6 +155,9 @@ chart.SetLegend(false)
 chart.SetLineWidth(3)
 chart.SetPointRadius(6)
 chart.SetFill(false)
+chart.SetYRange(0, 100)
+chart.SetXRange(0, 100)
+chart.SetMinSize(400, 220)
 chart.SetScheme(charts.CategoricalScheme(color.NRGBA{R: 0x35, G: 0x84, B: 0xe4, A: 0xff}))
 chart.SetTooltip(true)
 chart.SetSliceLabels(true)

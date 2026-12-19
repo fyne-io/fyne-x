@@ -28,13 +28,14 @@ func newOverlayLines() *overlayLines {
 // layout places the overlay lines. The mapper returns the position of a sample
 // in the coordinates of the chart, and the colors must have one entry per
 // overlay.
-func (o *overlayLines) layout(overlays []Series, colors []color.Color, width float32, mapper func(Sample) fyne.Position) {
+func (o *overlayLines) layout(overlays []Series, colors []color.Color, defaultWidth float32, mapper func(Sample) fyne.Position) {
 	index := 0
 	for overlayIndex, series := range overlays {
 		if len(series.Samples) < 2 || overlayIndex >= len(colors) {
 			continue
 		}
 
+		width := lineWidthFor(series, defaultWidth)
 		var dashes *dashState
 		if series.Dashed {
 			dashes = newDashState()
