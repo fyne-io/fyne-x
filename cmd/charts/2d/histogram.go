@@ -22,7 +22,7 @@ func histogramSection() fyne.CanvasObject {
 	)
 	second.SetValues(eventsPerYear(4000, 1))
 
-	controls := container.NewVBox(chartOptionsControls(first, second))
+	controls := container.NewVBox(chartOptionsControlsWithoutLegend(first, second))
 	desc := "The data is spread over a year: the histogram computes the bins and " +
 		"draws contiguous bars. Group A peaks in summer, group B in winter."
 	return sectionView("Histogram", desc, controls, container.NewVSplit(

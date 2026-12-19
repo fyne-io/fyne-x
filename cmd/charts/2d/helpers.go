@@ -24,6 +24,16 @@ func sectionView(title, description string, controls, body fyne.CanvasObject) fy
 }
 
 func chartOptionsControls(list ...*charts.Chart) fyne.CanvasObject {
+	return chartOptionsControlsFor(list, true)
+}
+
+// chartOptionsControlsWithoutLegend returns the chart controls without the
+// legend toggle, for a histogram that has no overlay and so no legend entries.
+func chartOptionsControlsWithoutLegend(list ...*charts.Chart) fyne.CanvasObject {
+	return chartOptionsControlsFor(list, false)
+}
+
+func chartOptionsControlsFor(list []*charts.Chart, showLegend bool) fyne.CanvasObject {
 	grid := widget.NewCheck("Grid", func(checked bool) {
 		for _, chart := range list {
 			chart.SetGrid(checked)
@@ -38,13 +48,6 @@ func chartOptionsControls(list ...*charts.Chart) fyne.CanvasObject {
 	})
 	labels.SetChecked(true)
 
-	legend := widget.NewCheck("Legend", func(checked bool) {
-		for _, chart := range list {
-			chart.SetLegend(checked)
-		}
-	})
-	legend.SetChecked(true)
-
 	tooltip := widget.NewCheck("Tooltip", func(checked bool) {
 		for _, chart := range list {
 			chart.SetTooltip(checked)
@@ -52,7 +55,18 @@ func chartOptionsControls(list ...*charts.Chart) fyne.CanvasObject {
 	})
 	tooltip.SetChecked(true)
 
-	return container.NewHBox(grid, labels, legend, tooltip)
+	box := container.NewHBox(grid, labels)
+	if showLegend {
+		legend := widget.NewCheck("Legend", func(checked bool) {
+			for _, chart := range list {
+				chart.SetLegend(checked)
+			}
+		})
+		legend.SetChecked(true)
+		box.Add(legend)
+	}
+	box.Add(tooltip)
+	return box
 }
 
 func labeled(title string, chart *charts.Chart) fyne.CanvasObject {
