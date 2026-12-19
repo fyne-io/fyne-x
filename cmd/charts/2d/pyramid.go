@@ -22,6 +22,7 @@ func pyramidSection() fyne.CanvasObject {
 		femaleSamples[i] = charts.Sample{X: float64(i), Y: women[i]}
 	}
 
+	names := []string{"Men", "Women"}
 	chart := charts.NewBarChart(
 		charts.WithHorizontal(true),
 		charts.WithStacked(true),
@@ -31,7 +32,13 @@ func pyramidSection() fyne.CanvasObject {
 		charts.WithYFormat(func(value float64) string {
 			return fmt.Sprintf("%.0f%%", math.Abs(value))
 		}),
-		charts.WithTooltip(),
+		charts.WithTooltipFormatter(func(info charts.HoverInfo) string {
+			value := fmt.Sprintf("%.1f%%", math.Abs(info.Value))
+			if info.Series >= 0 && info.Series < len(names) {
+				return names[info.Series] + ": " + value
+			}
+			return value
+		}),
 	)
 	chart.SetSeries(
 		charts.Series{Name: "Men", Samples: maleSamples},
