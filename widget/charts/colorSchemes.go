@@ -8,8 +8,10 @@ import (
 	"fyne.io/fyne/v2/theme"
 )
 
+// Scheme is an ordered list of colors used for chart series and pie slices.
 type Scheme []color.Color
 
+// ColorAt returns the color at index, wrapping around the scheme.
 func (scheme Scheme) ColorAt(index int) color.Color {
 	return scheme[index%len(scheme)]
 }
@@ -32,8 +34,8 @@ func RandomScheme() Scheme {
 	return scheme
 }
 
+// AnalogousScheme returns colors with related hues around the given base color.
 func AnalogousScheme(base color.Color) Scheme {
-
 	if base == nil {
 		base = theme.Color(theme.ColorNamePrimary)
 	}

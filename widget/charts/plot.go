@@ -252,7 +252,8 @@ func (plot *Chart) SetLineWidth(width float32) {
 	plot.Refresh()
 }
 
-// SetYRange sets the displayed Y range. A min greater than max is swapped, and
+// SetYRange sets the displayed value range. On a horizontal bar or histogram
+// chart it is the horizontal value axis. A min greater than max is swapped, and
 // an empty range is widened by one.
 func (plot *Chart) SetYRange(min, max float64) {
 	plot.options.fixedY = &fixedRange{min: min, max: max}
@@ -260,8 +261,8 @@ func (plot *Chart) SetYRange(min, max float64) {
 }
 
 // SetXRange sets the displayed X range of the charts with numeric X values
-// (line and scatter). A min greater than max is swapped, and an empty range is
-// widened by one.
+// (line, scatter and histogram). A min greater than max is swapped, and an
+// empty range is widened by one.
 func (plot *Chart) SetXRange(min, max float64) {
 	plot.options.fixedX = &fixedRange{min: min, max: max}
 	plot.Refresh()
@@ -325,7 +326,7 @@ func (plot *Chart) SetGrid(show bool) {
 	plot.Refresh()
 }
 
-// SetLabels shows or hides the value labels.
+// SetLabels shows or hides the value and category labels.
 func (plot *Chart) SetLabels(show bool) {
 	plot.options.labels = show
 	plot.Refresh()

@@ -28,6 +28,6 @@ func stateSection() fyne.CanvasObject {
 
 ## Missing
 
-- animations between two data sets`
+- built-in chart animation API (demos animate by updating chart data)`
 	return container.NewVScroll(widget.NewRichTextFromMarkdown(text))
 }

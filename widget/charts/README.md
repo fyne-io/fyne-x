@@ -204,7 +204,17 @@ chart.SetMinSize(400, 220)
 chart.SetScheme(charts.CategoricalScheme(color.NRGBA{R: 0x35, G: 0x84, B: 0xe4, A: 0xff}))
 chart.SetTooltip(true)
 chart.SetSliceLabels(true)
+chart.Clear()
 ```
+
+## Animation
+
+The chart widgets do not start animations by themselves. Update their data on
+the Fyne UI goroutine, with `fyne.Do` or `fyne.DoAndWait`, from a timed loop or
+a `fyne.Animation`, calling `SetSeries`, `SetBins` or `SetValues` on each frame.
+The **Animated** section of the demo refreshes a 31-band histogram at 15, 30 or
+60 fps, and the **Animated data** section interpolates the bars between three
+yearly monthly datasets.
 
 ## Pointer position
 
@@ -246,8 +256,9 @@ at 1.
 false when the value is not a bar. It uses the same series and index convention
 as `DataPosition`. Stack the custom widget over the chart so its layout follows
 the chart size, and refresh it when the chart data or axis options change. The
-Mixed marks and Stacked bars sections of the demo draw arrows with
-`Chart.DataPosition`.
+Mixed marks and Stacked bars sections of the demo draw callout annotations with
+`Chart.DataPosition` and keep their labels clear of the bars with
+`Chart.DataRect`.
 
 ## Demo
 
