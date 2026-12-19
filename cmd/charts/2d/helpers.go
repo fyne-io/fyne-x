@@ -28,7 +28,7 @@ func chartOptionsControls(list ...*charts.Chart) fyne.CanvasObject {
 }
 
 // chartOptionsControlsWithoutLegend returns the chart controls without the
-// legend toggle, for a histogram that has no overlay and so no legend entries.
+// legend toggle, for a histogram that has no named series and so no legend entries.
 func chartOptionsControlsWithoutLegend(list ...*charts.Chart) fyne.CanvasObject {
 	return chartOptionsControlsFor(list, false)
 }

@@ -5,9 +5,10 @@ import (
 	"fyne.io/fyne/v2/canvas"
 )
 
-// Overlayable is a chart that provides an overlay.
+// Overlayable is a chart that provides a container above its drawing, for
+// custom Fyne canvas objects.
 type Overlayable interface {
-	// Overlay returns the overlay of the chart.
+	// Overlay returns the container stacked above the chart.
 	Overlay() *fyne.Container
 }
 
@@ -49,6 +50,6 @@ type Pointable interface {
 
 // Rasterizer represents a chart that uses a canvas.Raster to draw the chart.
 type Rasterizer interface {
-	// returnthe canvas.Raster used to draw the chart.
+	// Image returns the canvas.Raster used to draw the chart.
 	Image() *canvas.Raster
 }

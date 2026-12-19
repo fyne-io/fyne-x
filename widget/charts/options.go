@@ -23,7 +23,9 @@ type options struct {
 	grid         bool
 	labels       bool
 	legend       bool
-	xLabels      []string
+	categories   []string
+	stacked      bool
+	horizontal   bool
 	cornerRadius float32
 	pointRadius  float32
 	barWidth     float32
@@ -34,7 +36,6 @@ type options struct {
 	minSize      fyne.Size
 	bins         int
 	sliceLabels  bool
-	overlays     []Series
 	hover        func(HoverInfo)
 	tooltip      bool
 	tooltipText  func(HoverInfo) string
@@ -64,7 +65,8 @@ func WithFill(fill bool) Option {
 	return func(o *options) { o.fill = fill }
 }
 
-// WithLineColor sets the color of the first line, overriding the theme palette.
+// WithLineColor sets the color of the first series, overriding the theme
+// palette.
 func WithLineColor(c color.Color) Option {
 	return func(o *options) { o.lineColor = c }
 }
@@ -89,9 +91,22 @@ func WithLegend(show bool) Option {
 	return func(o *options) { o.legend = show }
 }
 
-// WithXLabels sets the labels drawn under the categories.
-func WithXLabels(labels ...string) Option {
-	return func(o *options) { o.xLabels = labels }
+// WithCategories sets the labels of the categories of a bar or histogram
+// chart. A label can span several lines with '\n'.
+func WithCategories(labels ...string) Option {
+	return func(o *options) { o.categories = labels }
+}
+
+// WithStacked stacks the MarkBar series of a cartesian chart. Positive values
+// stack up (or to the right), negative values stack down (or to the left).
+func WithStacked(stacked bool) Option {
+	return func(o *options) { o.stacked = stacked }
+}
+
+// WithHorizontal transposes the display of a bar or histogram chart: the
+// categories are on the vertical axis and the values on the horizontal axis.
+func WithHorizontal(horizontal bool) Option {
+	return func(o *options) { o.horizontal = horizontal }
 }
 
 // WithCornerRadius sets the radius of the bar corners.
@@ -105,23 +120,28 @@ func WithPointRadius(radius float32) Option {
 }
 
 // WithBarWidth sets the width of the bars, as a fraction of the category slot.
-// The value is clamped between 0.1 and 1, the default is computed from the
-// number of series.
+// The value is clamped between 0.1 and 1. For grouped bars it is the width of
+// each bar, and for stacked bars the width of the stack. The default is
+// computed from the number of bar series.
 func WithBarWidth(width float32) Option {
 	return func(o *options) { o.barWidth = width }
 }
 
-// WithYFormat sets the function used to format the Y value labels.
+// WithYFormat sets the function used to format the value labels: the Y axis of
+// a vertical chart, or the horizontal value axis of a horizontal bar or
+// histogram chart.
 func WithYFormat(format func(float64) string) Option {
 	return func(o *options) { o.yFormat = format }
 }
 
-// WithXFormat sets the function used to format the X value labels.
+// WithXFormat sets the function used to format the numeric X labels and the
+// generated category labels.
 func WithXFormat(format func(float64) string) Option {
 	return func(o *options) { o.xFormat = format }
 }
 
-// WithYRange sets the displayed Y range. Without it, the range is computed from
+// WithYRange sets the displayed value range. On a horizontal bar or histogram
+// chart it is the horizontal value axis. Without it, the range is computed from
 // the data. A min greater than max is swapped, and an empty range is widened by
 // one.
 func WithYRange(min, max float64) Option {
@@ -129,7 +149,9 @@ func WithYRange(min, max float64) Option {
 }
 
 // WithXRange sets the displayed X range of the charts with numeric X values
-// (line and scatter). Without it, the range is computed from the data.
+// (line, scatter and histogram). Without it, the range is computed from the
+// data. A min greater than max is swapped, and an empty range is widened by
+// one.
 func WithXRange(min, max float64) Option {
 	return func(o *options) { o.fixedX = &fixedRange{min: min, max: max} }
 }
@@ -137,14 +159,6 @@ func WithXRange(min, max float64) Option {
 // WithMinSize sets the minimum size of the chart.
 func WithMinSize(width, height float32) Option {
 	return func(o *options) { o.minSize = fyne.NewSize(width, height) }
-}
-
-// WithOverlay sets the overlay series of the chart. The overlays are drawn as
-// lines on the same axes as the main data, and they are included in the value
-// range. Use it to add a mean line or a fitted curve to a bar or histogram
-// chart.
-func WithOverlay(series ...Series) Option {
-	return func(o *options) { o.overlays = series }
 }
 
 // WithSliceLabels shows the name and the percentage of each slice of a pie

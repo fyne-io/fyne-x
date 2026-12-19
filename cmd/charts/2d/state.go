@@ -18,8 +18,10 @@ func stateSection() fyne.CanvasObject {
 - several series for line, bar and scatter
 - pie slices with names and a legend
 - tooltips and hover on the charts
-- overlays (mean line, fitted curve) on the cartesian charts
-- custom Fyne overlays positioned with DataPosition
+- mixed marks (line, bars, points) on the same cartesian axes
+- stacked, diverging and horizontal bars
+- multi-line category labels
+- custom Fyne overlays positioned with DataPosition and DataRect
 
 ## Missing
 

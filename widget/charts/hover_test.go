@@ -22,7 +22,7 @@ func TestScatterGetDataAt(t *testing.T) {
 	win.Show()
 	defer win.Close()
 
-	renderer := chart.renderer.(*scatterRenderer)
+	renderer := chart.renderer.(*cartesianRenderer)
 	for _, expected := range []struct {
 		series, index int
 	}{
@@ -57,7 +57,7 @@ func TestLineGetDataAt(t *testing.T) {
 	win.Show()
 	defer win.Close()
 
-	renderer := chart.renderer.(*lineChartRenderer)
+	renderer := chart.renderer.(*cartesianRenderer)
 	for _, expected := range []struct {
 		series, index int
 	}{
@@ -87,18 +87,18 @@ func TestBarGetDataAt(t *testing.T) {
 	win.Show()
 	defer win.Close()
 
-	renderer := chart.renderer.(*barChartRenderer)
-	for index, info := range renderer.meta {
-		bar := renderer.bars[index]
-		position := fyne.NewPos(info.Position.X, bar.Position().Y+bar.Size().Height/2)
+	renderer := chart.renderer.(*cartesianRenderer)
+	for index, record := range renderer.records {
+		position := fyne.NewPos(record.pos.X+record.size.Width/2, record.pos.Y+record.size.Height/2)
 		got := chart.GetDataAt(fyne.PointEvent{Position: position})
-		if len(got) != 1 || got[0].Series != info.Series || got[0].Index != info.Index {
-			t.Errorf("GetDataAt on bar %d = %+v, want %+v", index, got, info)
+		if len(got) != 1 || got[0].Series != record.info.Series || got[0].Index != record.info.Index {
+			t.Errorf("GetDataAt on bar %d = %+v, want %+v", index, got, record.info)
 		}
 	}
 
 	// hovering above a bar still shows its value
-	above := fyne.NewPos(renderer.meta[0].Position.X, 20)
+	first := renderer.records[0]
+	above := fyne.NewPos(first.pos.X+first.size.Width/2, 20)
 	if got := chart.GetDataAt(fyne.PointEvent{Position: above}); len(got) != 1 {
 		t.Errorf("GetDataAt above a bar = %+v, want the bar value", got)
 	}

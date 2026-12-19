@@ -281,14 +281,6 @@ func fixedAxis(r *fixedRange, count int) (min, max float64, ticks []float64) {
 	return min, max, ticks
 }
 
-// xBounds returns the displayed X range of numeric X charts.
-func (o *options) xBounds(series []Series) (min, max float64) {
-	if o.fixedX != nil {
-		return o.fixedX.bounds()
-	}
-	return xRange(series)
-}
-
 // xAxis returns the displayed X range and the ticks of numeric X charts.
 func (o *options) xAxis(series []Series, count int) (min, max float64, ticks []float64) {
 	if o.fixedX != nil {

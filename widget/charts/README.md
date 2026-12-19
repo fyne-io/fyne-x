@@ -40,6 +40,18 @@ chart.SetSeries(
 )
 ```
 
+Use `WithStacked(true)` (or `SetStacked`) to stack the bars. Positive values
+stack upwards and negative values stack downwards. Only series drawn with
+`MarkBar` are stacked. The displayed value range includes the whole stack.
+
+Use `WithHorizontal(true)` (or `SetHorizontal`) to transpose a bar or histogram
+chart: the categories are on the vertical axis and the values on the horizontal
+axis. `WithXRange` and `WithYRange` keep their names: on a horizontal bar chart
+`WithYRange` and `WithYFormat` apply to the value axis.
+
+Category labels can span several lines with `'\n'`, for example
+`WithCategories("Q1\n2025", "Q2\n2025")`.
+
 ![Bar chart](img/bars.png)
 
 ## Histogram
@@ -52,36 +64,53 @@ chart.SetValues(values)
 ```
 
 Use `SetBins(edges, counts)` when the values are already counted. The bars are
-contiguous, and the X labels can be given with `WithXLabels` (month names, class
+contiguous, and the labels can be given with `WithCategories` (month names, class
 names...).
 
-![Histogram](img/histogram.png)
-
-## Overlays
-
-An overlay is a line drawn on the same axes as the main data, for example a mean
-line or a fitted curve:
+The bins are always series 0. Additional series added with `SetSeries` or
+`AddSeries` are drawn over the bins, and default to `MarkLine`, so a mean line or
+a fitted curve is an ordinary series on the same axes:
 
 ```go
-chart.SetOverlay(
+chart.SetSeries(
 	charts.Series{
-		Name:   "Mean",
-		Dashed: true,
+		Name:    "Mean",
+		Dashed:  true,
 		Samples: []charts.Sample{{X: mean, Y: 0}, {X: mean, Y: maxCount}},
 	},
 	charts.Series{Name: "Fit", Samples: fitSamples},
 )
 ```
 
-The overlays are included in the Y range and in the legend. On a histogram the X
-of the overlay is a value, so a vertical mean line or a curve over the bins line
-up with the bars. On a bar chart the X is interpolated between the categories.
-Overlays are available on line, bar, scatter and histogram charts. They are
-drawn as line segments, so keep them sparse: a mean line, or a curve sampled at a
-few dozen points. Set `Series.LineWidth` to give a line or an overlay its own
-width; zero uses `WithLineWidth`.
+The X of an explicit series on a histogram is a value, so a vertical mean line
+or a curve over the bins lines up with the bars. The explicit series are
+included in the value range and in the legend. Set `Series.LineWidth` to give a
+line series its own width; zero uses `WithLineWidth`.
 
 ![Histogram with a mean line and a fitted curve](img/overlay.png)
+
+## Series marks
+
+Every cartesian series has a `Mark`: `MarkAuto`, `MarkLine`, `MarkBar` or
+`MarkScatter`. `MarkAuto` uses the default of the chart: a line on a line chart,
+bars on a bar chart, points on a scatter chart and a line for the explicit series
+of a histogram.
+
+Set `Series.Mark` to mix marks on the same axes, for example bars with a trend
+line over a line or bar chart:
+
+```go
+chart := charts.NewBarChart()
+chart.SetSeries(
+	charts.Series{Name: "Bars", Samples: barSamples},
+	charts.Series{Name: "Trend", Mark: charts.MarkLine, Samples: trendSamples},
+	charts.Series{Name: "Targets", Mark: charts.MarkScatter, Samples: targetSamples},
+)
+```
+
+Only `MarkBar` series take part in grouping and stacking; lines and points share
+the same axes and ranges. Lines and points are painted on a raster above the
+bars, one color per series.
 
 ## Pie chart
 
@@ -97,7 +126,8 @@ chart.SetSlices(
 ```
 
 `WithSliceLabels(true)` draws the name and the percentage of each slice, with a
-line from the slice to the label.
+line from the slice to the label. The pie chart is separate from the cartesian
+marks.
 
 ![Pie chart](img/pie.png)
 
@@ -120,22 +150,23 @@ chart.SetSeries(
 | `WithLineWidth` | 2 | Line width, and gap between the bars |
 | `WithFill` | false | Fill the area below the line series |
 | `WithGrid` | true | Grid and zero axis |
-| `WithLabels` | true | Value labels |
+| `WithLabels` | true | Value and category labels |
 | `WithLegend` | true | Legend |
-| `WithXLabels` | none | Category labels |
+| `WithCategories` | auto | Category labels of a bar or histogram chart, `'\n'` splits lines |
+| `WithStacked` | false | Stack the `MarkBar` series, positives up and negatives down |
+| `WithHorizontal` | false | Categories on the vertical axis, values on the horizontal axis |
 | `WithCornerRadius` | 4 | Corner radius of the bars |
 | `WithPointRadius` | 4 | Radius of the scatter points |
-| `WithBarWidth` | auto | Bar width, as a fraction of the category slot |
+| `WithBarWidth` | auto | Bar width as a fraction of the category slot; in a stack it is the stack width |
 | `WithBins` | 12 | Number of bins of a histogram |
-| `WithYFormat` | compact | Format of the Y value labels |
-| `WithXFormat` | compact | Format of the X value labels |
-| `WithYRange` | auto | Displayed Y range |
-| `WithXRange` | auto | Displayed X range of line and scatter charts |
+| `WithYFormat` | compact | Format of the value labels (Y axis, or horizontal value axis) |
+| `WithXFormat` | compact | Format of the numeric X labels and generated category labels |
+| `WithYRange` | auto | Displayed value range |
+| `WithXRange` | auto | Displayed X range of line, scatter and histogram charts |
 | `WithMinSize` | 320x200 | Minimum size of the chart |
 | `WithScheme` | theme | Colors of the series and of the slices |
-| `WithLineColor` | theme | Color of the first line |
+| `WithLineColor` | theme | Color of the first series |
 | `WithSliceLabels` | false | Name and percentage around a pie chart |
-| `WithOverlay` | none | Series drawn as lines on the same axes |
 | `WithTooltip` | false | Tooltip with the value under the pointer |
 | `WithTooltipFormatter` | default | Custom text for the tooltip |
 | `WithHover` | none | Callback called with the data under the pointer |
@@ -143,11 +174,14 @@ chart.SetSeries(
 ## Changing a chart
 
 ```go
-chart.SetSeries(series...)   // line, bar, scatter
-chart.SetSlices(slices...)   // pie
-chart.SetValues(values)      // histogram
-chart.SetBins(edges, counts) // histogram, already counted
-chart.SetOverlay(overlays...) // line, bar, scatter, histogram
+chart.SetSeries(series...)      // line, bar, scatter, histogram (over the bins)
+chart.AddSeries(series)         // append one series
+chart.SetSlices(slices...)      // pie
+chart.SetValues(values)         // histogram
+chart.SetBins(edges, counts)    // histogram, already counted
+chart.SetCategories(labels...)  // bar, histogram
+chart.SetStacked(true)          // bar, histogram, line, scatter
+chart.SetHorizontal(true)       // bar, histogram
 
 chart.SetGrid(false)
 chart.SetLabels(false)
@@ -182,23 +216,34 @@ chart := charts.NewScatterChart(charts.WithHover(func(info charts.HoverInfo) {
 }))
 ```
 
-For a scatter chart, the tooltip shows the X and the Y of the point; for a pie
-chart it shows the name and the percentage. `SetTooltip(true)` toggles it at
-runtime.
+Scatter marks show the X and the Y of the point in the tooltip; bar marks show
+their value and a pie chart shows the name and the percentage. On a histogram,
+series 0 is the bins and the explicit series use the indices they have in
+`Series()`. `SetTooltip(true)` toggles the tooltip at runtime.
 
 `chart.GetDataAt(event)` returns the data under the pointer, and
-`chart.Overlay()` returns a container for a custom overlay.
+`chart.Overlay()` returns a container stacked above the chart for custom Fyne
+canvas objects.
 
 `chart.DataPosition(series, index)` returns the position of a sample in the
-chart, or false when the chart is not rendered or the series or index is
-unknown. Use it to place any Fyne canvas object over a point. For a histogram,
-use series 0 and the bin index. Stack the custom widget over the chart so its
-layout follows the chart size, and refresh it when the chart data or axis options
-change. The Overlays section of the demo draws an arrow with `Chart.DataPosition`.
+chart, or false when the chart is not rendered or the series or index is unknown.
+Use it to place any Fyne canvas object over a point. On a stacked bar the
+position is the end of the stacked segment, so it is not the raw sample value
+once other segments are below it. On a histogram, series 0 and the bin index
+refer to the bins, and the series returned by `Series()` use indices starting
+at 1.
+
+`chart.DataRect(series, index)` returns the drawn rectangle of a bar segment, or
+false when the value is not a bar. It uses the same series and index convention
+as `DataPosition`. Stack the custom widget over the chart so its layout follows
+the chart size, and refresh it when the chart data or axis options change. The
+Mixed marks and Stacked bars sections of the demo draw arrows with
+`Chart.DataPosition`.
 
 ## Demo
 
-The demo shows every chart type:
+The demo shows every chart type, mixed marks, stacked and horizontal bars, a
+horizontal age pyramid with percentage labels and multi-line category labels:
 
 ```sh
 go run ./cmd/charts/2d

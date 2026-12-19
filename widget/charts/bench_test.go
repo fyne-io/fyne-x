@@ -26,7 +26,7 @@ func BenchmarkLineRaster(b *testing.B) {
 			chart := NewLineChart(WithLineWidth(2), WithFill(true))
 			chart.SetSeries(Series{Samples: lineSeries(count)})
 
-			renderer := newLineChartRenderer(chart)
+			renderer := newCartesianRenderer(chart)
 			renderer.Layout(fyne.NewSize(640, 360))
 
 			b.ResetTimer()
@@ -50,7 +50,7 @@ func BenchmarkScatterRaster(b *testing.B) {
 		chart.SetSeries(append(chart.Series(), Series{Name: "g", Samples: samples})...)
 	}
 
-	renderer := newScatterRenderer(chart)
+	renderer := newCartesianRenderer(chart)
 	renderer.Layout(fyne.NewSize(640, 360))
 
 	b.ResetTimer()
@@ -69,7 +69,7 @@ func BenchmarkChartLayout(b *testing.B) {
 		Series{Name: "Memory", Samples: lineSeries(500)},
 	)
 
-	renderer := newLineChartRenderer(chart)
+	renderer := newCartesianRenderer(chart)
 	size := fyne.NewSize(640, 360)
 
 	b.ResetTimer()
@@ -88,7 +88,7 @@ func BenchmarkChartLayoutResize(b *testing.B) {
 		Series{Name: "Memory", Samples: lineSeries(500)},
 	)
 
-	renderer := newLineChartRenderer(chart)
+	renderer := newCartesianRenderer(chart)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -96,8 +96,9 @@ func BenchmarkChartLayoutResize(b *testing.B) {
 	}
 }
 
-// overlaySeries returns curve overlays with the given number of points.
-func overlaySeries(count, curves int) []Series {
+// curveSeries returns line series with the given number of points, drawn on
+// the same axes as the main data.
+func curveSeries(count, curves int) []Series {
 	series := make([]Series, curves)
 	for c := range series {
 		samples := make([]Sample, count)
@@ -105,22 +106,22 @@ func overlaySeries(count, curves int) []Series {
 			x := float64(i) * 100 / float64(count)
 			samples[i] = Sample{X: x, Y: math.Sin(x/10) * 20}
 		}
-		series[c] = Series{Name: fmt.Sprintf("overlay %d", c), Samples: samples}
+		series[c] = Series{Name: fmt.Sprintf("curve %d", c), Samples: samples}
 	}
 	return series
 }
 
-func BenchmarkLineOverlayLayout(b *testing.B) {
+func BenchmarkLineSeriesLayout(b *testing.B) {
 	a := test.NewApp()
 	defer a.Quit()
 
 	for _, curves := range []int{0, 1, 2, 5} {
 		b.Run(fmt.Sprintf("%d", curves), func(b *testing.B) {
 			chart := NewLineChart(WithLineWidth(2))
-			chart.SetSeries(Series{Samples: lineSeries(1000)})
-			chart.SetOverlay(overlaySeries(60, curves)...)
+			series := append([]Series{{Samples: lineSeries(1000)}}, curveSeries(60, curves)...)
+			chart.SetSeries(series...)
 
-			renderer := newLineChartRenderer(chart)
+			renderer := newCartesianRenderer(chart)
 			renderer.Layout(fyne.NewSize(640, 360))
 
 			b.ResetTimer()
@@ -131,16 +132,16 @@ func BenchmarkLineOverlayLayout(b *testing.B) {
 	}
 }
 
-func BenchmarkHistogramOverlayLines(b *testing.B) {
+func BenchmarkHistogramSeriesRaster(b *testing.B) {
 	a := test.NewApp()
 	defer a.Quit()
 
 	mean := Series{Name: "Mean", Dashed: true, Samples: []Sample{{X: 180, Y: 0}, {X: 180, Y: 700}}}
-	fit := Series{Name: "Fit", Samples: overlaySeries(60, 1)[0].Samples}
+	fit := Series{Name: "Fit", Samples: curveSeries(60, 1)[0].Samples}
 
 	for _, test := range []struct {
-		name     string
-		overlays []Series
+		name   string
+		series []Series
 	}{
 		{"mean", []Series{mean}},
 		{"fit", []Series{fit}},
@@ -150,32 +151,32 @@ func BenchmarkHistogramOverlayLines(b *testing.B) {
 			chart := NewHistogramChart()
 			chart.SetBins([]float64{0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360},
 				[]float64{10, 20, 40, 80, 160, 320, 620, 700, 640, 480, 300, 180})
-			chart.SetOverlay(test.overlays...)
+			chart.SetSeries(test.series...)
 
-			renderer := newBarChartRenderer(chart)
+			renderer := newCartesianRenderer(chart)
 			renderer.Layout(fyne.NewSize(900, 600))
 
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				renderer.layoutOverlays(renderer.palette())
+				renderer.Layout(fyne.NewSize(900, 600))
 			}
 		})
 	}
 }
 
-func BenchmarkHistogramOverlayLayout(b *testing.B) {
+func BenchmarkHistogramSeriesLayout(b *testing.B) {
 	a := test.NewApp()
 	defer a.Quit()
 
 	chart := NewHistogramChart()
 	chart.SetBins([]float64{0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360},
 		[]float64{10, 20, 40, 80, 160, 320, 620, 700, 640, 480, 300, 180})
-	chart.SetOverlay(
+	chart.SetSeries(
 		Series{Name: "Mean", Dashed: true, Samples: []Sample{{X: 180, Y: 0}, {X: 180, Y: 700}}},
-		Series{Name: "Fit", Samples: overlaySeries(60, 1)[0].Samples},
+		Series{Name: "Fit", Samples: curveSeries(60, 1)[0].Samples},
 	)
 
-	renderer := newBarChartRenderer(chart)
+	renderer := newCartesianRenderer(chart)
 	size := fyne.NewSize(900, 600)
 
 	b.ResetTimer()

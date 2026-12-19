@@ -10,14 +10,14 @@ func histogramSection() fyne.CanvasObject {
 	// events spread over a year, binned per month
 	first := charts.NewHistogramChart(
 		charts.WithBins(12),
-		charts.WithXLabels(months...),
+		charts.WithCategories(months...),
 		charts.WithTooltip(),
 	)
 	first.SetValues(eventsPerYear(4000, 7))
 
 	second := charts.NewHistogramChart(
 		charts.WithBins(12),
-		charts.WithXLabels(months...),
+		charts.WithCategories(months...),
 		charts.WithTooltip(),
 	)
 	second.SetValues(eventsPerYear(4000, 1))

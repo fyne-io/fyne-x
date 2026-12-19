@@ -3,10 +3,10 @@
 // The charts follow the current theme: the colors are read from the theme at each
 // draw, so a theme change is applied to the running application.
 //
-// Data is set with SetSeries for the line, bar and scatter charts, SetSlices for
-// a pie chart, and SetValues or SetBins for a histogram. The style is configured
-// with functional options at creation, and can be changed at runtime with the Set
-// methods:
+// Data is set with SetSeries for the line, bar, scatter and histogram charts,
+// SetSlices for a pie chart, and SetValues or SetBins for a histogram. The style
+// is configured with functional options at creation, and can be changed at
+// runtime with the Set methods:
 //
 //	chart := charts.NewLineChart(charts.WithLineWidth(2), charts.WithFill(true))
 //	chart.SetSeries(
@@ -14,14 +14,19 @@
 //		charts.Series{Name: "Memory", Samples: memorySamples},
 //	)
 //
-// SetOverlay adds series drawn as lines on the same axes, for example a mean
-// line or a fitted curve over a histogram:
+// Every cartesian series has a Mark: MarkAuto, MarkLine, MarkBar or MarkScatter.
+// MarkAuto uses the default of the chart kind, and different marks can share
+// the same axes. On a histogram the bins remain series 0, and explicit series
+// default to line marks:
 //
-//	chart.SetOverlay(charts.Series{
-//		Name: "Mean",
+//	chart.SetSeries(charts.Series{
+//		Name:    "Mean",
+//		Mark:    charts.MarkLine,
 //		Samples: []charts.Sample{{X: mean, Y: 0}, {X: mean, Y: maxCount}},
 //	})
 //
-// See the README of the package for a screenshot of each chart type and the
-// options table.
+// Bars can be stacked and horizontal, and category labels can span several lines
+// with '\n'. Slice and point labels, tooltips and custom overlays positioned with
+// Chart.DataPosition and Chart.DataRect complete the API. See the README of the
+// package for a screenshot of each chart type and the options table.
 package charts

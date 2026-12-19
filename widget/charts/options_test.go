@@ -16,7 +16,7 @@ func TestFixedRanges(t *testing.T) {
 	chart := NewLineChart(WithYRange(0, 100), WithXRange(0, 100))
 	chart.SetSeries(Series{Samples: []Sample{{X: 50, Y: 50}}})
 
-	renderer := newLineChartRenderer(chart)
+	renderer := newCartesianRenderer(chart)
 	renderer.Layout(fyne.NewSize(400, 300))
 	info := renderer.AtIndex(0, 0)
 	if info == nil {
@@ -28,7 +28,7 @@ func TestFixedRanges(t *testing.T) {
 		t.Errorf("sample position = %v, want plot center %v", info.Position, center)
 	}
 
-	minX, maxX, xTicks := chart.options.xAxis(chart.drawSeries(), 4)
+	minX, maxX, xTicks := chart.options.xAxis(chart.series, 4)
 	if minX != 0 || maxX != 100 {
 		t.Errorf("X range = %v..%v, want 0..100", minX, maxX)
 	}
@@ -37,7 +37,7 @@ func TestFixedRanges(t *testing.T) {
 			t.Errorf("X tick %v is outside the fixed range", tick)
 		}
 	}
-	minY, maxY, yTicks := chart.options.yAxis(chart.drawSeries(), true, 4)
+	minY, maxY, yTicks := chart.options.yAxis(chart.series, true, 4)
 	if minY != 0 || maxY != 100 {
 		t.Errorf("Y range = %v..%v, want 0..100", minY, maxY)
 	}
@@ -49,10 +49,10 @@ func TestFixedRanges(t *testing.T) {
 
 	chart.SetYRange(10, 20)
 	chart.SetXRange(20, 30)
-	if minX, maxX, _ := chart.options.xAxis(chart.drawSeries(), 4); minX != 20 || maxX != 30 {
+	if minX, maxX, _ := chart.options.xAxis(chart.series, 4); minX != 20 || maxX != 30 {
 		t.Errorf("SetXRange gave %v..%v, want 20..30", minX, maxX)
 	}
-	if minY, maxY, _ := chart.options.yAxis(chart.drawSeries(), true, 4); minY != 10 || maxY != 20 {
+	if minY, maxY, _ := chart.options.yAxis(chart.series, true, 4); minY != 10 || maxY != 20 {
 		t.Errorf("SetYRange gave %v..%v, want 10..20", minY, maxY)
 	}
 }
@@ -89,7 +89,7 @@ func TestDynamicMargins(t *testing.T) {
 
 	sparkline := NewLineChart(WithLabels(false))
 	sparkline.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
-	renderer := newLineChartRenderer(sparkline)
+	renderer := newCartesianRenderer(sparkline)
 	size := fyne.NewSize(300, 200)
 	renderer.Layout(size)
 	pos, plotSize := renderer.chrome.plotRect(size)
@@ -103,12 +103,12 @@ func TestDynamicMargins(t *testing.T) {
 
 	short := NewLineChart(WithYFormat(func(float64) string { return "1" }))
 	short.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
-	shortRenderer := newLineChartRenderer(short)
+	shortRenderer := newCartesianRenderer(short)
 	shortRenderer.Layout(size)
 
 	long := NewLineChart(WithYFormat(func(float64) string { return "3.0 MB/s" }))
 	long.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
-	longRenderer := newLineChartRenderer(long)
+	longRenderer := newCartesianRenderer(long)
 	longRenderer.Layout(size)
 
 	if longRenderer.chrome.margins.left <= shortRenderer.chrome.margins.left {
@@ -116,11 +116,11 @@ func TestDynamicMargins(t *testing.T) {
 			longRenderer.chrome.margins.left, shortRenderer.chrome.margins.left)
 	}
 	widest := float32(0)
-	for i := range longRenderer.chrome.yLabels {
-		if !longRenderer.chrome.yLabels[i].Visible() {
+	for i := range longRenderer.chrome.valueLabels {
+		if !longRenderer.chrome.valueLabels[i].Visible() {
 			continue
 		}
-		if width := longRenderer.chrome.yMeasure[i].size.Width; width > widest {
+		if width := longRenderer.chrome.valueMeasure[i].size.Width; width > widest {
 			widest = width
 		}
 	}
@@ -138,11 +138,11 @@ func TestSeparateFormatters(t *testing.T) {
 		WithYFormat(func(value float64) string { return "Y:" + formatValue(value) }),
 	)
 	chart.SetSeries(Series{Samples: []Sample{{X: 0, Y: 0}, {X: 10, Y: 10}}})
-	renderer := newScatterRenderer(chart)
+	renderer := newCartesianRenderer(chart)
 	renderer.Layout(fyne.NewSize(600, 400))
 
 	xLabels := 0
-	for _, label := range renderer.chrome.xLabels {
+	for _, label := range renderer.chrome.crossLabels {
 		if !label.Visible() {
 			continue
 		}
@@ -152,7 +152,7 @@ func TestSeparateFormatters(t *testing.T) {
 		}
 	}
 	yLabels := 0
-	for _, label := range renderer.chrome.yLabels {
+	for _, label := range renderer.chrome.valueLabels {
 		if !label.Visible() {
 			continue
 		}
@@ -170,23 +170,28 @@ func TestSeriesLineWidth(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
 
-	chart := NewLineChart(WithLineWidth(2))
-	chart.SetSeries(Series{Name: "Main", Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}})
-	chart.SetOverlay(Series{
-		Name:      "Wide",
-		LineWidth: 5,
-		Samples:   []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}},
-	})
-	renderer := newLineChartRenderer(chart)
-	renderer.Layout(fyne.NewSize(400, 200))
-	if len(renderer.lines.lines) == 0 {
-		t.Fatal("overlay line was not created")
-	}
-	if got := renderer.lines.lines[0].StrokeWidth; got != 5 {
-		t.Errorf("overlay line width = %v, want 5", got)
-	}
 	if got := lineWidthFor(Series{}, 2); got != 2 {
 		t.Errorf("default line width = %v, want 2", got)
+	}
+	if got := lineWidthFor(Series{LineWidth: 5}, 2); got != 5 {
+		t.Errorf("series line width = %v, want 5", got)
+	}
+
+	chart := NewLineChart(WithLineWidth(2))
+	chart.SetSeries(
+		Series{Name: "Main", Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}},
+		Series{Name: "Wide", Mark: MarkLine, LineWidth: 5, Samples: []Sample{{X: 0, Y: 0}, {X: 1, Y: 1}}},
+	)
+	if got := maxLineWidth(chart.series, 2); got != 5 {
+		t.Errorf("max line width = %v, want 5", got)
+	}
+	renderer := chart.CreateRenderer()
+	renderer.Layout(fyne.NewSize(400, 200))
+	if _, ok := chart.DataPosition(1, 0); !ok {
+		t.Error("mixed line series was not laid out")
+	}
+	if got := renderer.(*cartesianRenderer).rasterPad(); got <= 1 {
+		t.Errorf("raster pad = %v, want room for the wide line", got)
 	}
 }
 
@@ -207,7 +212,7 @@ func TestDataPosition(t *testing.T) {
 	if !ok {
 		t.Fatal("DataPosition failed for a rendered chart")
 	}
-	line := renderer.(*lineChartRenderer)
+	line := renderer.(*cartesianRenderer)
 	plotPos, plotSize := line.chrome.plotRect(size)
 	center := fyne.NewPos(plotPos.X+plotSize.Width/2, plotPos.Y+plotSize.Height/2)
 	if math.Abs(float64(pos.X-center.X)) > 1 || math.Abs(float64(pos.Y-center.Y)) > 1 {
@@ -228,8 +233,11 @@ func TestDataPosition(t *testing.T) {
 	if !ok {
 		t.Fatal("DataPosition failed on a histogram")
 	}
-	bar := histogramRenderer.(*barChartRenderer).bars[1]
-	want := fyne.NewPos(bar.Position().X+bar.Size().Width/2, bar.Position().Y)
+	barPos, barSize, ok := histogram.DataRect(0, 1)
+	if !ok {
+		t.Fatal("DataRect failed on a histogram bin")
+	}
+	want := fyne.NewPos(barPos.X+barSize.Width/2, barPos.Y)
 	if math.Abs(float64(histogramPos.X-want.X)) > 0.5 || math.Abs(float64(histogramPos.Y-want.Y)) > 0.5 {
 		t.Errorf("histogram DataPosition = %v, want the top of bar 1 at %v", histogramPos, want)
 	}

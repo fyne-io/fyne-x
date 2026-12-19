@@ -15,16 +15,18 @@ func overlaySection() fyne.CanvasObject {
 
 	meanSeries := charts.Series{
 		Name:    "Mean",
+		Mark:    charts.MarkLine,
 		Dashed:  true,
 		Samples: []charts.Sample{{X: mean, Y: 0}, {X: mean, Y: peak}},
 	}
 	fitSeries := charts.Series{
 		Name:    "Fit",
+		Mark:    charts.MarkLine,
 		Samples: gaussianSamples(mean, std, peak, 0, 360, 60),
 	}
 
 	chart := charts.NewHistogramChart(
-		charts.WithXLabels(months...),
+		charts.WithCategories(months...),
 		charts.WithTooltip(),
 	)
 	chart.SetBins(monthEdges(), counts)
@@ -43,27 +45,27 @@ func overlaySection() fyne.CanvasObject {
 	fitCheck.SetChecked(true)
 
 	apply := func() {
-		overlays := []charts.Series{}
+		series := []charts.Series{}
 		if meanCheck.Checked {
-			overlays = append(overlays, meanSeries)
+			series = append(series, meanSeries)
 		}
 		if fitCheck.Checked {
-			overlays = append(overlays, fitSeries)
+			series = append(series, fitSeries)
 		}
-		chart.SetOverlay(overlays...)
+		chart.SetSeries(series...)
 		annotation.Refresh()
 	}
 	meanCheck.OnChanged = func(bool) { apply() }
 	fitCheck.OnChanged = func(bool) { apply() }
 	apply()
 
-	desc := "The same data as the histogram, with two overlays on the same axes. " +
-		"The vertical line is the mean, the curve is a gaussian fit. Toggle them to " +
-		"see each overlay on its own. The arrow marking the peak is a custom Fyne " +
-		"overlay positioned with Chart.DataPosition."
+	desc := "The same data as the histogram, with two line series drawn on the same " +
+		"axes. The vertical line is the mean, the curve is a gaussian fit. Toggle " +
+		"them to see each series on its own. The arrow marking the peak is a custom " +
+		"Fyne overlay positioned with Chart.DataPosition."
 	controls := container.NewVBox(
 		chartOptionsControlsFor([]*charts.Chart{chart}, true, annotation.Refresh),
 		container.NewHBox(meanCheck, fitCheck),
 	)
-	return sectionView("Overlays", desc, controls, container.NewStack(chart, annotation))
+	return sectionView("Mixed marks", desc, controls, container.NewStack(chart, annotation))
 }

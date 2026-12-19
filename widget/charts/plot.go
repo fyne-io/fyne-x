@@ -44,7 +44,6 @@ type Chart struct {
 	kind     Type
 	options  options
 	series   []Series
-	overlays []Series
 	slices   []Slice
 	bins     []bin
 	version  int
@@ -66,9 +65,6 @@ func NewChart(kind Type, opts ...Option) *Chart {
 	for _, option := range opts {
 		option(&chart.options)
 	}
-
-	chart.overlays = append([]Series(nil), chart.options.overlays...)
-	chart.options.overlays = nil
 
 	chart.hover = chart.options.hover
 	if chart.options.tooltip {
@@ -107,9 +103,12 @@ func NewHistogramChart(opts ...Option) *Chart {
 	return NewChart(Histogram, opts...)
 }
 
-// SetSeries replaces the data of a line, bar or scatter chart.
+// SetSeries replaces the data of a line, bar, scatter or histogram chart. The
+// series can use different marks, so lines, bars and points can be mixed on
+// the same axes. On a histogram the bins set with SetValues or SetBins remain,
+// and the series are drawn over them.
 func (plot *Chart) SetSeries(series ...Series) {
-	if plot.kind == Pie || plot.kind == Histogram {
+	if plot.kind == Pie {
 		fyne.LogError("charts: SetSeries is not available for this chart", nil)
 		return
 	}
@@ -121,9 +120,10 @@ func (plot *Chart) SetSeries(series ...Series) {
 	plot.Refresh()
 }
 
-// AddSeries appends one series to a line, bar or scatter chart.
+// AddSeries appends one series to a line, bar, scatter or histogram chart. On a
+// histogram it adds the series over the bins.
 func (plot *Chart) AddSeries(series Series) {
-	if plot.kind == Pie || plot.kind == Histogram {
+	if plot.kind == Pie {
 		fyne.LogError("charts: AddSeries is not available for this chart", nil)
 		return
 	}
@@ -185,62 +185,48 @@ func (plot *Chart) SetBins(edges, counts []float64) {
 	plot.Refresh()
 }
 
-// SetOverlay replaces the overlay series of the chart. The overlays are drawn
-// as lines on the same axes as the main data, and they are included in the value
-// range. Use it to add a mean line or a fitted curve to a bar or histogram
-// chart. It is not available for a pie chart.
-func (plot *Chart) SetOverlay(series ...Series) {
-	if plot.kind == Pie {
-		fyne.LogError("charts: SetOverlay is not available for a pie chart", nil)
-		return
-	}
-
-	plot.locker.Lock()
-	defer plot.locker.Unlock()
-	plot.overlays = append([]Series(nil), series...)
-	plot.version++
-	plot.Refresh()
-}
-
-// AddOverlay appends one overlay series to the chart.
-func (plot *Chart) AddOverlay(series Series) {
-	if plot.kind == Pie {
-		fyne.LogError("charts: AddOverlay is not available for a pie chart", nil)
-		return
-	}
-
-	plot.locker.Lock()
-	defer plot.locker.Unlock()
-	plot.overlays = append(plot.overlays, series)
-	plot.version++
-	plot.Refresh()
-}
-
-// Overlays returns a copy of the overlay series of the chart.
-func (plot *Chart) Overlays() []Series {
-	plot.locker.Lock()
-	defer plot.locker.Unlock()
-	return append([]Series(nil), plot.overlays...)
-}
-
-// drawSeries returns the main series followed by the overlays, so the range and
-// the legend include both.
-func (plot *Chart) drawSeries() []Series {
-	if len(plot.overlays) == 0 {
-		return plot.series
-	}
-
-	series := make([]Series, 0, len(plot.series)+len(plot.overlays))
-	series = append(series, plot.series...)
-	series = append(series, plot.overlays...)
-	return series
-}
-
 // Series returns a copy of the data series of the chart.
 func (plot *Chart) Series() []Series {
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
 	return append([]Series(nil), plot.series...)
+}
+
+// SetStacked stacks the MarkBar series of a bar, histogram, line or scatter
+// chart. Positive values stack up (or to the right) and negative values stack
+// down (or to the left).
+func (plot *Chart) SetStacked(stacked bool) {
+	if plot.kind == Pie {
+		fyne.LogError("charts: SetStacked is not available for a pie chart", nil)
+		return
+	}
+	plot.options.stacked = stacked
+	plot.Refresh()
+}
+
+// SetHorizontal transposes the display of a bar or histogram chart: the
+// categories are on the vertical axis and the values on the horizontal axis.
+func (plot *Chart) SetHorizontal(horizontal bool) {
+	if plot.kind != Bar && plot.kind != Histogram {
+		fyne.LogError("charts: SetHorizontal is only available for bar and histogram charts", nil)
+		return
+	}
+	plot.options.horizontal = horizontal
+	plot.Refresh()
+}
+
+// SetCategories sets the labels of the categories of a bar or histogram chart.
+// A label can span several lines with '\n'.
+func (plot *Chart) SetCategories(labels ...string) {
+	if plot.kind != Bar && plot.kind != Histogram {
+		fyne.LogError("charts: SetCategories is only available for bar and histogram charts", nil)
+		return
+	}
+	plot.locker.Lock()
+	defer plot.locker.Unlock()
+	plot.options.categories = append([]string(nil), labels...)
+	plot.version++
+	plot.Refresh()
 }
 
 // Slices returns a copy of the slices of a pie chart.
@@ -255,7 +241,6 @@ func (plot *Chart) Clear() {
 	plot.locker.Lock()
 	defer plot.locker.Unlock()
 	plot.series = nil
-	plot.overlays = nil
 	plot.slices = nil
 	plot.bins = nil
 	plot.version++
@@ -357,14 +342,10 @@ func (plot *Chart) SetLegend(show bool) {
 // Implements: fyne.Widget
 func (plot *Chart) CreateRenderer() fyne.WidgetRenderer {
 	switch plot.kind {
-	case Bar, Histogram:
-		plot.renderer = newBarChartRenderer(plot)
 	case Pie:
 		plot.renderer = newPieChartRenderer(plot)
-	case Scatter:
-		plot.renderer = newScatterRenderer(plot)
 	default:
-		plot.renderer = newLineChartRenderer(plot)
+		plot.renderer = newCartesianRenderer(plot)
 	}
 
 	if plot.tooltip != nil {
@@ -386,9 +367,11 @@ func (plot *Chart) GetDataAt(pe fyne.PointEvent) []DataInfo {
 
 // DataPosition returns the position in the chart of a data point, or false when
 // the chart is not rendered or the series or index is unknown. The series index
-// is the index in Series() for a line, bar or scatter chart. For a histogram
-// use series 0 and the bin index. For a pie chart the series index is ignored
-// and the index is the slice index.
+// is the index in Series(). For a histogram, series 0 and the bin index refers
+// to the bins, and the series returned by Series() use indices starting at 1.
+// For a stacked bar, the position is the end of the stacked segment, so it is
+// not the raw sample value once other segments are below it. For a pie chart
+// the series index is ignored and the index is the slice index.
 func (plot *Chart) DataPosition(series, index int) (fyne.Position, bool) {
 	if p, ok := plot.renderer.(Pointable); ok {
 		if info := p.AtIndex(series, index); info != nil {
@@ -398,7 +381,21 @@ func (plot *Chart) DataPosition(series, index int) (fyne.Position, bool) {
 	return fyne.Position{}, false
 }
 
-// Overlay returns the overlay container of the chart.
+// DataRect returns the drawn rectangle of a bar segment, or false when the
+// chart is not rendered or the series or index is unknown or is not a bar. The
+// series index follows the same convention as DataPosition: for a histogram,
+// series 0 is the bins and the series returned by Series() start at 1.
+func (plot *Chart) DataRect(series, index int) (fyne.Position, fyne.Size, bool) {
+	if r, ok := plot.renderer.(interface {
+		DataRect(series, index int) (fyne.Position, fyne.Size, bool)
+	}); ok {
+		return r.DataRect(series, index)
+	}
+	return fyne.Position{}, fyne.Size{}, false
+}
+
+// Overlay returns the container stacked above the chart drawing, for custom
+// Fyne canvas objects.
 func (plot *Chart) Overlay() *fyne.Container {
 	if o, ok := plot.renderer.(Overlayable); ok {
 		return o.Overlay()
@@ -484,24 +481,15 @@ func (plot *Chart) tooltipLabel(info HoverInfo) string {
 		return plot.options.tooltipText(info)
 	}
 
-	name := ""
 	if plot.kind == Pie {
+		name := ""
 		slices := plot.Slices()
 		if info.Index >= 0 && info.Index < len(slices) {
 			name = slices[info.Index].Name
 		}
-	} else {
-		series := plot.Series()
-		if info.Series >= 0 && info.Series < len(series) {
-			name = series[info.Series].Name
-		}
-	}
-
-	value := formatNumber(info.Value)
-	switch plot.kind {
-	case Pie:
+		value := formatNumber(info.Value)
 		total := 0.0
-		for _, slice := range plot.Slices() {
+		for _, slice := range slices {
 			total += slice.Value
 		}
 		percent := 0.0
@@ -512,34 +500,59 @@ func (plot *Chart) tooltipLabel(info HoverInfo) string {
 			return fmt.Sprintf("%s (%.0f%%)", value, percent)
 		}
 		return fmt.Sprintf("%s: %s (%.0f%%)", name, value, percent)
-	case Scatter:
-		series := plot.Series()
+	}
+
+	plot.locker.Lock()
+	series := append([]Series(nil), plot.series...)
+	bins := append([]bin(nil), plot.bins...)
+	categories := append([]string(nil), plot.options.categories...)
+	plot.locker.Unlock()
+
+	value := formatNumber(info.Value)
+	offset := 0
+	if plot.kind == Histogram && len(bins) > 0 {
+		offset = 1
+		if info.Series == 0 {
+			if info.Index >= 0 && info.Index < len(bins) {
+				if info.Index < len(categories) {
+					return categories[info.Index] + ": " + value
+				}
+				return fmt.Sprintf("%s – %s: %s",
+					formatNumber(bins[info.Index].from), formatNumber(bins[info.Index].to), value)
+			}
+			return value
+		}
+	}
+
+	seriesIndex := info.Series - offset
+	selected, hasSeries := Series{}, false
+	if seriesIndex >= 0 && seriesIndex < len(series) {
+		selected = series[seriesIndex]
+		hasSeries = true
+	}
+	name := ""
+	mark := MarkAuto
+	if hasSeries {
+		name = selected.Name
+		mark = selected.Mark
+		if mark == MarkAuto {
+			mark = defaultMark(plot.kind)
+		}
+	}
+	if hasSeries && mark == MarkScatter {
 		x := 0.0
-		if info.Series >= 0 && info.Series < len(series) && info.Index >= 0 && info.Index < len(series[info.Series].Samples) {
-			x = series[info.Series].Samples[info.Index].X
+		if info.Index >= 0 && info.Index < len(selected.Samples) {
+			x = selected.Samples[info.Index].X
 		}
 		if name == "" {
 			return fmt.Sprintf("%s, %s", formatNumber(x), value)
 		}
 		return fmt.Sprintf("%s: %s, %s", name, formatNumber(x), value)
-	case Histogram:
-		if info.Index >= 0 && info.Index < len(plot.options.xLabels) {
-			return plot.options.xLabels[info.Index] + ": " + value
-		}
-		plot.locker.Lock()
-		bins := append([]bin(nil), plot.bins...)
-		plot.locker.Unlock()
-		if info.Index >= 0 && info.Index < len(bins) {
-			return fmt.Sprintf("%s – %s: %s",
-				formatNumber(bins[info.Index].from), formatNumber(bins[info.Index].to), value)
-		}
-		return value
-	default:
-		if name == "" {
-			return value
-		}
-		return name + ": " + value
 	}
+	if name == "" {
+		return value
+	}
+	return name + ": " + value
 }
 
 // Refresh redraws the chart.

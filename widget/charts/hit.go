@@ -17,16 +17,3 @@ func insidePlot(pointer, pos fyne.Position, size fyne.Size, margin float32) bool
 func distanceBetween(a, b fyne.Position) float32 {
 	return float32(math.Hypot(float64(a.X-b.X), float64(a.Y-b.Y)))
 }
-
-// nearestX returns the index of the sample whose X value is the closest to the
-// given one.
-func nearestX(samples []Sample, x float64) int {
-	best, bestDistance := 0, math.Inf(1)
-	for i, sample := range samples {
-		distance := math.Abs(sample.X - x)
-		if distance < bestDistance {
-			best, bestDistance = i, distance
-		}
-	}
-	return best
-}
