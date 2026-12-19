@@ -17,8 +17,10 @@ const (
 	dashOn  = 6
 	dashOff = 4
 	// barOverlap is the overlap, in logical pixels, between contiguous bars
-	// and stacked bar segments, so anti-aliased edges do not leave a seam.
-	barOverlap = 1
+	// and stacked bar segments. Fyne rounds a rectangle position and size
+	// separately, so up to 1.5 pixels can be lost at a shared edge; 3 pixels
+	// keep at least one pixel of real overlap and hide anti-aliased seams.
+	barOverlap = 3
 )
 
 var _ fyne.WidgetRenderer = (*cartesianRenderer)(nil)
@@ -654,7 +656,7 @@ func (r *cartesianRenderer) layoutBars(mp plotMap, pal palette) {
 				length = float64(mp.plotSize.Width)
 			}
 			if length > 0 {
-				delta := (mp.yMax - mp.yMin) / length
+				delta := (mp.yMax - mp.yMin) / length * barOverlap
 				switch {
 				case base > 0:
 					base = max(0, base-delta)
