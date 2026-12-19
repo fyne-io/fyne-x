@@ -67,9 +67,9 @@ chart := charts.NewHistogramChart(charts.WithBins(12))
 chart.SetValues(values)
 ```
 
-Use `SetBins(edges, counts)` when the values are already counted. The bars are
-contiguous, and the labels can be given with `WithCategories` (month names, class
-names...).
+Use `SetBins(edges, counts)` when the values are already counted. The bins
+cover consecutive intervals and the bars are separated by a thin, uniform gap;
+the labels can be given with `WithCategories` (month names, class names...).
 
 The bins are always series 0. Additional series added with `SetSeries` or
 `AddSeries` are drawn over the bins, and default to `MarkLine`, so a mean line or
@@ -207,14 +207,65 @@ chart.SetSliceLabels(true)
 chart.Clear()
 ```
 
-## Animation
+## Animation and data transitions
 
-The chart widgets do not start animations by themselves. Update their data on
-the Fyne UI goroutine, with `fyne.Do` or `fyne.DoAndWait`, from a timed loop or
-a `fyne.Animation`, calling `SetSeries`, `SetBins` or `SetValues` on each frame.
-The **Animated** section of the demo refreshes a 31-band histogram at 15, 30 or
-60 fps, and the **Animated data** section interpolates the bars between three
-yearly monthly datasets.
+The chart widgets draw the data they currently hold; they do not start
+animations by themselves. To animate a chart, update its data on the Fyne UI
+goroutine from `fyne.NewAnimation`, or from a goroutine using `fyne.Do` /
+`fyne.DoAndWait`, calling `SetSeries`, `SetValues` or `SetBins` on each frame.
+Use a fixed range (`WithYRange` / `SetYRange`) when the axis scale should not
+move during the animation.
+
+### Live updates
+
+For live data, compute the next values and replace the chart data on every
+frame. The **Animated** section of the demo simulates a 31-band audio spectrum:
+it computes a new spectrum for the current time, smooths each band with a fast
+attack and slower decay, and calls `chart.SetBins(edges, levels)` from a
+`fyne.DoAndWait` loop. The target rate can be set to 15, 30 or 60 fps, and the
+demo shows the rate actually achieved. Blocking the loop until the UI update is
+done avoids queuing frames faster than Fyne can repaint them.
+
+### Dataset transitions
+
+To animate between two signed datasets, keep the values currently displayed,
+interpolate them toward the target values on each frame, and call the chart
+setter with the interpolated values:
+
+```go
+// Run from a goroutine: go animateBins(chart, edges, from, to, 550*time.Millisecond)
+func animateBins(chart *charts.Chart, edges, from, to []float64, duration time.Duration) {
+	start := time.Now()
+	frame := make([]float64, len(from))
+	for {
+		progress := float64(time.Since(start)) / float64(duration)
+		if progress > 1 {
+			progress = 1
+		}
+		eased := progress * progress * (3 - 2*progress) // smoothstep
+		for i := range frame {
+			frame[i] = from[i] + (to[i]-from[i])*eased
+		}
+		fyne.DoAndWait(func() {
+			chart.SetBins(edges, frame)
+		})
+		if progress >= 1 {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+```
+
+Copy `from` before starting so it holds the values currently on screen. If
+another dataset is selected during a transition, start the new transition from
+a copy of the current `frame` values and ignore frames from the previous
+transition, for example with a generation counter.
+
+The **Animated data** section of the demo uses this pattern with monthly values
+for 2024, 2025 and 2026: selecting a year tweens the 12 histogram bars with a
+550 ms smoothstep over a fixed Y range that fits all three years, and selecting
+another year mid-transition retargets from the current interpolated bars.
 
 ## Pointer position
 

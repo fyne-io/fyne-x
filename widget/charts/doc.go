@@ -30,6 +30,7 @@
 // left or right. Slice and point labels, tooltips and custom overlays positioned
 // with Chart.DataPosition and Chart.DataRect complete the API. The widgets do
 // not start animations themselves: update SetSeries or SetBins on the UI thread
-// to animate data changes. See the README of the package for a screenshot of
-// each chart type and the options table.
+// to animate live data or interpolate between datasets. See the README of the
+// package for the animation pattern, a screenshot of each chart type and the
+// options table.
 package charts
