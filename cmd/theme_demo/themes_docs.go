@@ -75,15 +75,22 @@ func writeThemesDocs() error {
 		if len(item.Options) > 0 {
 			readme.WriteString("\nOptions:\n\n")
 			for _, option := range item.Options {
+				signature := fmt.Sprintf("theme.%s(%s)", option.Name, option.Args)
 				if option.Doc == "" {
-					fmt.Fprintf(&readme, "- `theme.%s()`\n", option.Name)
+					fmt.Fprintf(&readme, "- `%s`\n", signature)
 					continue
 				}
-				fmt.Fprintf(&readme, "- `theme.%s()`: %s\n", option.Name, option.Doc)
+				fmt.Fprintf(&readme, "- `%s`: %s\n", signature, option.Doc)
 			}
-			readme.WriteString("\nFor example:\n\n```go\n")
-			fmt.Fprintf(&readme, "a.Settings().SetTheme(theme.%s(theme.%s()))\n", item.Function, item.Options[0].Name)
-			readme.WriteString("```\n")
+			for _, option := range item.Options {
+				if option.Args != "" {
+					continue
+				}
+				readme.WriteString("\nFor example:\n\n```go\n")
+				fmt.Fprintf(&readme, "a.Settings().SetTheme(theme.%s(theme.%s()))\n", item.Function, option.Name)
+				readme.WriteString("```\n")
+				break
+			}
 		}
 
 		fmt.Fprintf(&readme, "\n![%s dark](img/%s)\n\n![%s light](img/%s)\n", item.Name, darkFile, item.Name, lightFile)

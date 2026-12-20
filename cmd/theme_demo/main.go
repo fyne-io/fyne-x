@@ -18,12 +18,13 @@ import (
 )
 
 //go:generate go run ./themes_generator.go
-//go:generate go run . -themes-docs
+//go:generate go run -tags wayland . -themes-docs
 
 // themeOption describes an option accepted by a theme constructor.
 type themeOption struct {
 	Name string
 	Doc  string
+	Args string
 }
 
 // themeChoice is one theme listed in the sidebar.

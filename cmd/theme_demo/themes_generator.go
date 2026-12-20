@@ -14,11 +14,13 @@ import (
 	"go/ast"
 	"go/format"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"log"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -32,6 +34,7 @@ const (
 type optionFunc struct {
 	name string
 	doc  string
+	args string
 }
 
 type themeFunc struct {
@@ -68,7 +71,11 @@ func main() {
 		if len(item.options) > 0 {
 			buf.WriteString("\t\tOptions: []themeOption{\n")
 			for _, option := range item.options {
-				fmt.Fprintf(&buf, "\t\t\t{Name: %q, Doc: %q},\n", option.name, option.doc)
+				if option.args == "" {
+					fmt.Fprintf(&buf, "\t\t\t{Name: %q, Doc: %q},\n", option.name, option.doc)
+					continue
+				}
+				fmt.Fprintf(&buf, "\t\t\t{Name: %q, Doc: %q, Args: %q},\n", option.name, option.doc, option.args)
 			}
 			buf.WriteString("\t\t},\n")
 		}
@@ -111,24 +118,26 @@ func findThemes(dir string) ([]themeFunc, error) {
 		if file.Name.Name != "theme" {
 			continue
 		}
+		fyneName := fyneImportName(file)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil {
+			if !ok || fn.Recv != nil || !ast.IsExported(fn.Name.Name) {
 				continue
 			}
-			if variadic, optionType, ok := isThemeConstructor(fn); ok {
+			if name, variadic, optionType, ok := themeConstructor(fn, fyneName); ok {
 				themes = append(themes, themeFunc{
-					name:       strings.TrimSuffix(fn.Name.Name, "Theme"),
+					name:       name,
 					fn:         fn.Name.Name,
 					variadic:   variadic,
 					optionType: optionType,
 				})
 				continue
 			}
-			if optionType, ok := isOptionConstructor(fn); ok {
+			if optionType, args, ok := optionConstructor(fn, fset); ok {
 				optionFuncs[optionType] = append(optionFuncs[optionType], optionFunc{
 					name: fn.Name.Name,
 					doc:  docText(fn),
+					args: args,
 				})
 			}
 		}
@@ -149,56 +158,100 @@ func findThemes(dir string) ([]themeFunc, error) {
 	return themes, nil
 }
 
-func isThemeConstructor(fn *ast.FuncDecl) (variadic bool, optionType string, ok bool) {
-	if !ast.IsExported(fn.Name.Name) || !strings.HasSuffix(fn.Name.Name, "Theme") || fn.Name.Name == "Theme" {
-		return false, "", false
+// themeConstructor recognizes an exported *Theme() constructor returning
+// fyne.Theme. It accepts either no parameters or a single variadic option type.
+// Constructors with required parameters are skipped with a warning because the
+// demo cannot instantiate them without arguments.
+func themeConstructor(fn *ast.FuncDecl, fyneName string) (name string, variadic bool, optionType string, ok bool) {
+	if !strings.HasSuffix(fn.Name.Name, "Theme") || fn.Name.Name == "Theme" {
+		return "", false, "", false
 	}
-	if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
-		if len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) > 1 {
-			return false, "", false
+	if !returnsFyneTheme(fn, fyneName) {
+		return "", false, "", false
+	}
+	params := fn.Type.Params
+	if params == nil || len(params.List) == 0 {
+		return strings.TrimSuffix(fn.Name.Name, "Theme"), false, "", true
+	}
+	if len(params.List) == 1 && len(params.List[0].Names) <= 1 {
+		if ellipsis, ok := params.List[0].Type.(*ast.Ellipsis); ok {
+			if ident, ok := ellipsis.Elt.(*ast.Ident); ok {
+				return strings.TrimSuffix(fn.Name.Name, "Theme"), true, ident.Name, true
+			}
 		}
-		ellipsis, ok := fn.Type.Params.List[0].Type.(*ast.Ellipsis)
-		if !ok {
-			return false, "", false
-		}
-		ident, ok := ellipsis.Elt.(*ast.Ident)
-		if !ok {
-			return false, "", false
-		}
-		variadic = true
-		optionType = ident.Name
+	}
+	fmt.Fprintf(os.Stderr, "themes_generator: skipping %s: constructor must take no arguments or variadic options\n", fn.Name.Name)
+	return "", false, "", false
+}
+
+func returnsFyneTheme(fn *ast.FuncDecl, fyneName string) bool {
+	if fyneName == "" {
+		return false
 	}
 	results := fn.Type.Results
 	if results == nil || len(results.List) != 1 || len(results.List[0].Names) > 1 {
-		return false, "", false
+		return false
 	}
 	sel, ok := results.List[0].Type.(*ast.SelectorExpr)
 	if !ok {
-		return false, "", false
+		return false
 	}
 	ident, ok := sel.X.(*ast.Ident)
-	if !ok || ident.Name != "fyne" || sel.Sel.Name != "Theme" {
-		return false, "", false
-	}
-	return variadic, optionType, true
+	return ok && ident.Name == fyneName && sel.Sel.Name == "Theme"
 }
 
-func isOptionConstructor(fn *ast.FuncDecl) (string, bool) {
-	if !ast.IsExported(fn.Name.Name) {
-		return "", false
+func fyneImportName(file *ast.File) string {
+	for _, imp := range file.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || path != "fyne.io/fyne/v2" {
+			continue
+		}
+		if imp.Name != nil {
+			if imp.Name.Name == "_" || imp.Name.Name == "." {
+				return ""
+			}
+			return imp.Name.Name
+		}
+		return "fyne"
 	}
-	if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
-		return "", false
-	}
+	return ""
+}
+
+// optionConstructor collects exported functions returning a named type. They
+// are attached to a theme when the constructor takes options of that type.
+// Functions with parameters are accepted and documented with their signature.
+func optionConstructor(fn *ast.FuncDecl, fset *token.FileSet) (optionType, args string, ok bool) {
 	results := fn.Type.Results
 	if results == nil || len(results.List) != 1 || len(results.List[0].Names) > 1 {
-		return "", false
+		return "", "", false
 	}
 	ident, ok := results.List[0].Type.(*ast.Ident)
-	if !ok || !strings.HasSuffix(ident.Name, "Option") {
-		return "", false
+	if !ok {
+		return "", "", false
 	}
-	return ident.Name, true
+	if fn.Type.Params != nil {
+		var parts []string
+		for _, field := range fn.Type.Params.List {
+			value := exprString(fset, field.Type)
+			if len(field.Names) == 0 {
+				parts = append(parts, value)
+				continue
+			}
+			for range field.Names {
+				parts = append(parts, value)
+			}
+		}
+		args = strings.Join(parts, ", ")
+	}
+	return ident.Name, args, true
+}
+
+func exprString(fset *token.FileSet, expr ast.Expr) string {
+	var buf bytes.Buffer
+	if err := printer.Fprint(&buf, fset, expr); err != nil {
+		return "..."
+	}
+	return buf.String()
 }
 
 func docText(fn *ast.FuncDecl) string {
