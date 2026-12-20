@@ -59,7 +59,7 @@ func main() {
 
 	a := app.NewWithID("io.fyne.x.demo.theme")
 	w := a.NewWindow("Theme demo")
-	w.Resize(fyne.NewSize(1040, 860))
+	w.Resize(fyne.NewSize(1060, 760))
 	w.SetContent(themeDemoContent(a, w))
 	w.ShowAndRun()
 }
@@ -87,8 +87,7 @@ func themeDemoContent(a fyne.App, w fyne.Window) fyne.CanvasObject {
 	}
 	body, refreshCanvas := kitchenSink(w, infinite)
 
-	variantChoice := widget.NewRadioGroup([]string{"System", "Light", "Dark"}, nil)
-	variantChoice.Horizontal = true
+	variantChoice := widget.NewSelect([]string{"System", "Light", "Dark"}, nil)
 	variantChoice.SetSelected("System")
 
 	selectedTheme := "Default"
@@ -146,16 +145,19 @@ func themeDemoContent(a fyne.App, w fyne.Window) fyne.CanvasObject {
 	}
 	applyTheme()
 
-	sidebar := container.NewBorder(container.NewPadded(widget.NewLabelWithStyle(
-		"Themes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})), nil, nil, nil, themeList)
-	header := container.NewVBox(
-		widget.NewLabelWithStyle("Theme demo", fyne.TextAlignCenter, fyne.TextStyle{Bold: true}),
-		container.NewCenter(container.NewHBox(widget.NewLabel("Variant"), variantChoice)),
-		container.NewCenter(accentCheck),
-		widget.NewSeparator(),
-	)
+	sectionTitle := widget.NewLabelWithStyle("THEMES", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	sectionTitle.SizeName = theme.SizeNameCaptionText
+	sidebarHeader := container.NewPadded(container.NewVBox(
+		widget.NewLabelWithStyle("Theme demo", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		sectionTitle,
+	))
+	sidebar := container.NewBorder(sidebarHeader, nil, nil, nil, themeList)
+	toolbar := container.NewPadded(container.NewHBox(
+		widget.NewLabel("Variant"), variantChoice, accentCheck,
+	))
+	header := container.NewVBox(toolbar, widget.NewSeparator())
 	split := container.NewHSplit(sidebar, container.NewBorder(header, nil, nil, nil, container.NewVScroll(body)))
-	split.SetOffset(0.2)
+	split.SetOffset(0.18)
 	return split
 }
 
@@ -164,16 +166,19 @@ func kitchenSink(w fyne.Window, infinite *widget.ProgressBarInfinite) (fyne.Canv
 	buttons, refreshButtons := buttonsSection(w)
 	icons, refreshIcons := iconsSection()
 	canvasObjects, refreshCanvas := canvasSection()
-	content := container.NewVBox(
+	grid := container.NewGridWithColumns(2,
 		buttons,
 		inputsSection(),
 		selectionSection(infinite),
-		icons,
-		collectionsSection(),
 		contentSection(),
 		dialogsSection(w),
 		canvasObjects,
 	)
+	content := container.NewPadded(container.NewVBox(
+		grid,
+		collectionsSection(),
+		icons,
+	))
 	refresh := func(th fyne.Theme) {
 		refreshButtons(th)
 		refreshIcons(th)
@@ -209,9 +214,6 @@ func buttonsSection(w fyne.Window) (fyne.CanvasObject, func(fyne.Theme)) {
 		settingsAction,
 	)
 
-	card := widget.NewCard("A card", "with a subtitle", widget.NewLabel(
-		"Cards group some content with a title and a subtitle."))
-
 	refresh := func(th fyne.Theme) {
 		addAction.SetIcon(th.Icon(theme.IconNameContentAdd))
 		copyAction.SetIcon(th.Icon(theme.IconNameContentCopy))
@@ -225,7 +227,6 @@ func buttonsSection(w fyne.Window) (fyne.CanvasObject, func(fyne.Theme)) {
 		container.NewGridWithColumns(2, normal, disabled),
 		container.NewGridWithColumns(2, important, danger),
 		toolbar,
-		card,
 	), refresh
 }
 
@@ -404,7 +405,7 @@ func iconsSection() (fyne.CanvasObject, func(fyne.Theme)) {
 			iconWidgets[i].SetResource(th.Icon(name))
 		}
 	}
-	return section("Icons", container.NewGridWrap(fyne.NewSize(150, 64), items...)), refresh
+	return section("Icons", container.NewGridWrap(fyne.NewSize(110, 50), items...)), refresh
 }
 
 func collectionsSection() fyne.CanvasObject {
@@ -429,8 +430,8 @@ func collectionsSection() fyne.CanvasObject {
 
 	return section("Collections",
 		container.NewGridWithColumns(2,
-			container.NewGridWrap(fyne.NewSize(350, 180), list),
-			container.NewGridWrap(fyne.NewSize(350, 180), table),
+			container.NewGridWrap(fyne.NewSize(340, 140), list),
+			container.NewGridWrap(fyne.NewSize(340, 140), table),
 		),
 	)
 }
@@ -495,7 +496,5 @@ func canvasSection() (fyne.CanvasObject, func(fyne.Theme)) {
 }
 
 func section(title string, objects ...fyne.CanvasObject) fyne.CanvasObject {
-	head := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	content := append([]fyne.CanvasObject{head, widget.NewSeparator()}, objects...)
-	return container.NewVBox(append(content, widget.NewLabel(""))...)
+	return widget.NewCard(title, "", container.NewVBox(objects...))
 }
