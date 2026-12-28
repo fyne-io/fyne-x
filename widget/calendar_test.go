@@ -38,27 +38,25 @@ func TestNewCalendar_ButtonDate(t *testing.T) {
 }
 
 func TestNewCalendar_Next(t *testing.T) {
-	date := time.Now()
+	date := time.Date(2024, time.May, 31, 12, 0, 0, 0, time.UTC)
 	c := NewCalendar(date, func(time.Time) {})
 	_ = test.WidgetRenderer(c) // and render
 
 	assert.Equal(t, date.Format("January 2006"), c.monthLabel.Text)
 
 	test.Tap(c.monthNext)
-	date = date.AddDate(0, 1, 0)
-	assert.Equal(t, date.Format("January 2006"), c.monthLabel.Text)
+	assert.Equal(t, "June 2024", c.monthLabel.Text)
 }
 
 func TestNewCalendar_Previous(t *testing.T) {
-	date := time.Now()
+	date := time.Date(2024, time.March, 31, 12, 0, 0, 0, time.UTC)
 	c := NewCalendar(date, func(time.Time) {})
 	_ = test.WidgetRenderer(c) // and render
 
 	assert.Equal(t, date.Format("January 2006"), c.monthLabel.Text)
 
 	test.Tap(c.monthPrevious)
-	date = date.AddDate(0, -1, 0)
-	assert.Equal(t, date.Format("January 2006"), c.monthLabel.Text)
+	assert.Equal(t, "February 2024", c.monthLabel.Text)
 }
 
 func TestNewCalendar_Resize(t *testing.T) {

@@ -170,16 +170,16 @@ func (c *Calendar) calendarObjects() []fyne.CanvasObject {
 // This should not be called by regular code, it is used internally to render a widget.
 func (c *Calendar) CreateRenderer() fyne.WidgetRenderer {
 	c.monthPrevious = widget.NewButtonWithIcon("", theme.NavigateBackIcon(), func() {
-		c.currentTime = c.currentTime.AddDate(0, -1, 0)
-		// Dates are 'normalised', forcing date to start from the start of the month ensures move from March to February
-		c.currentTime = time.Date(c.currentTime.Year(), c.currentTime.Month(), 1, 0, 0, 0, 0, c.currentTime.Location())
+		t := c.currentTime
+		c.currentTime = time.Date(t.Year(), t.Month()-1, 1, 0, 0, 0, 0, t.Location())
 		c.monthLabel.SetText(c.monthYear())
 		c.dates.Objects = c.calendarObjects()
 	})
 	c.monthPrevious.Importance = widget.LowImportance
 
 	c.monthNext = widget.NewButtonWithIcon("", theme.NavigateNextIcon(), func() {
-		c.currentTime = c.currentTime.AddDate(0, 1, 0)
+		t := c.currentTime
+		c.currentTime = time.Date(t.Year(), t.Month()+1, 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
 		c.monthLabel.SetText(c.monthYear())
 		c.dates.Objects = c.calendarObjects()
 	})
