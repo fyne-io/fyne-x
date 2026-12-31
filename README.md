@@ -266,6 +266,43 @@ validated is provided in [README_numericalentry.md](README_numericalentry.md)
 
 [Demo](./cmd/numericalentry_demo/main.go)
 
+### Sidebar
+
+`import "fyne.io/x/fyne/widget/sidebar"`
+
+A sidebar composite widget that docks a side panel on the left or right of the main
+content. The panel has a fixed width and collapses automatically when the
+widget becomes narrower than a breakpoint. In that narrow mode it is shown as
+an overlay above the content.
+
+The widget does not draw a toggle button: the application adds its own action
+calling `Toggle()`. In narrow mode the panel can also be revealed with a swipe
+from the edge, and closed by swiping the dimmed content or the panel itself.
+Animations follow the Fyne setting, and can be disabled for one sidebar with
+`SetAnimationsEnabled(false)`.
+
+<p align="center" markdown="1" style="max-width: 100%">
+  <img src="img/sidebar.png" width="1024" alt="Sidebar widget" style="max-width: 100%" />
+</p>
+
+```go
+main := container.NewBorder(toolbar, nil, nil, nil, page)
+
+view := sidebar.New(main, nil)
+view.SetSideContent(view.NewSideScroll(widget.NewList(...)))
+view.SetWidth(260)         // default
+view.SetBreakpoint(800)    // default
+view.SetSide(sidebar.Left) // default
+
+toggle := widget.NewButtonWithIcon("", theme.MenuIcon(), view.Toggle)
+```
+
+Use `NewSideScroll` for a scrollable side panel: vertical drags scroll the
+content and horizontal drags close the sidebar. Widgets that need horizontal
+drags themselves, such as entries or sliders, should stay outside of it.
+
+[Demo](./cmd/sidebar_demo/main.go)
+
 ## Dialogs
 
 ### About
